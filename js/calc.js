@@ -191,7 +191,8 @@ export function statement(trip, id) {
       for (const p of partsOf(trip, op)) {
         if (p.id !== id) continue;
         const note = custom ? (p.key === 'shared' ? ' (نصيبه من المشترك)' : ' (خاص به)') : n > 1 ? ` (نصيبه من ${n})` : '';
-        add(op.currency, op.at, label + note, p.cents, 0);
+        const extra = (op.notes || {})[p.key === 'shared' ? '__common' : id];
+        add(op.currency, op.at, label + note + (extra ? ' — ' + extra : ''), p.cents, 0);
       }
       if (op.paidBy === id) add(op.currency, op.at, 'دفعه من جيبه: ' + label, 0, a);
     }

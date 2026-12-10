@@ -514,7 +514,12 @@ function submitSheet() {
             }
             if (sum !== toC(amount)) return err(`مجموع المبالغ ${money(sum)} لا يساوي المبلغ ${money(toC(amount))}`);
             if (common && !sharers(t).length) return err('لا أحد ضمن «الكل»');
-            Object.assign(data, { mode: 'custom', custom, common, ids: Object.keys(custom) });
+            const notes = {};
+            for (const n of sheetEl.querySelectorAll('#customBox input[data-nid]')) {
+              const id = n.dataset.nid, v = n.value.trim();
+              if (v && (id === '__common' ? common : custom[id])) notes[id] = v;
+            }
+            Object.assign(data, { mode: 'custom', custom, common, notes, ids: Object.keys(custom) });
           } else {
             const tg = readTarget();
             if (!tg.ids.length) return err('اختر على من');
@@ -659,20 +664,21 @@ function renderCustom() {
   const [split] = pressedVals('split');
   $('#targetBox', sheetEl).hidden = split !== 'eq';
   if (split !== 'custom') { box.innerHTML = ''; return; }
-  const old = {};
+  const old = {}, oldN = {};
   box.querySelectorAll('input[data-cid]').forEach((i) => { old[i.dataset.cid] = i.value; });
+  box.querySelectorAll('input[data-nid]').forEach((i) => { oldN[i.dataset.nid] = i.value; });
   const op = S.sheet.op || {};
   const saved = { ...(op.custom || {}), __common: op.common || '' };
-  const ids = T().members.map((m) => m.id);
+  const notes = op.notes || {};
+  // كل مبلغ مع ملاحظته؛ ملاحظة الشخص تظهر حين يُكتب له مبلغ
   const row = (id, label) => `
     <label class="crow"><span>${label}</span>
       <input data-cid="${esc(id)}" inputmode="decimal" autocomplete="off" placeholder="0"
-        value="${esc(old[id] ?? saved[id] ?? '')}"></label>`;
+        value="${esc(old[id] ?? saved[id] ?? '')}"></label>
+    <input class="cnote" data-nid="${esc(id)}" maxlength="80" placeholder="ملاحظة (تظهر في الحركة)"
+      value="${esc(oldN[id] ?? notes[id] ?? '')}">`;
   box.innerHTML = `<div class="field">مبلغ مشترك على ${esc(allLabel())}${row('__common', 'يُقسَم بالتساوي')}</div>
-    <div class="field">مبلغ خاص بكل شخص${ids.map((id) => `
-    <label class="crow"><span>${esc(nameOf(id))}</span>
-      <input data-cid="${esc(id)}" inputmode="decimal" autocomplete="off" placeholder="0"
-        value="${esc(old[id] ?? saved[id] ?? '')}"></label>`).join('')}
+    <div class="field">مبلغ خاص بكل شخص${T().members.map((m) => row(m.id, esc(m.name))).join('')}
     <p class="hint" id="customHint"></p></div>`;
   customHint();
 }
@@ -680,6 +686,11 @@ function renderCustom() {
 function customHint() {
   const h = $('#customHint', sheetEl);
   if (!h) return;
+  sheetEl.querySelectorAll('#customBox input[data-nid]').forEach((n) => {
+    if (n.dataset.nid === '__common') return;
+    const a = sheetEl.querySelector(`#customBox input[data-cid="${n.dataset.nid}"]`);
+    n.hidden = !(parseAmount(a.value) > 0) && !n.value;
+  });
   let sum = 0;
   sheetEl.querySelectorAll('#customBox input[data-cid]').forEach((i) => { const v = parseAmount(i.value); if (v > 0) sum += toC(v); });
   const total = toC(parseAmount($('#fAmount', sheetEl).value) || 0);
