@@ -1,7 +1,7 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
 import { compute, settle, memberUsed, currencyUsed, toC, sharers, statement } from './calc.js';
-import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code } from './util.js';
+import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode } from './util.js';
 import * as sync from './sync.js';
 
 const DEFAULT_CURRENCIES = ['دج', 'ر.س', '€', '$', 'د.ت'];
@@ -64,7 +64,7 @@ const targetLabel = (op) => {
   return op.mode === 'all' ? 'الكل' : op.ids.map(nameOf).join('، ');
 };
 const allLabel = () => `الكل (${sharers(T()).map(nameOf).join('، ') || 'لا أحد'})`;
-const cur = (c) => `<span class="cur">${esc(code(c))}</span>`;
+const cur = (c) => `<span class="cur">${flag(c) ? `<span class="flag">${flag(c)}</span>` : ''}${esc(isoCode(c))}</span>`;
 
 function toast(msg) {
   const el = $('#toast');
@@ -355,7 +355,7 @@ function openSheet(type, op = null, extra = {}) {
   const t = T();
   S.sheet = { type, op };
   const c0 = op ? (op.currency || op.fromCurrency) : (t.last[type] || t.defaultCurrency);
-  const curs = t.currencies.map((c) => [c, code(c)]);
+  const curs = t.currencies.map((c) => [c, code(c)]); // العلم والرمز على زر العملة
   const amt = (id, v, label = 'المبلغ') => `<label class="field">${label}
     <input id="${id}" class="amount" inputmode="decimal" autocomplete="off" value="${v ?? ''}" placeholder="0"></label>`;
   const curRow = (g, v) => `<div class="chips wrap" role="radiogroup">${chips(g, curs, (c) => c === v)}</div>`;
@@ -753,12 +753,12 @@ function csvText() {
   const rows = [['التاريخ', 'النوع', 'الوصف', 'المبلغ', 'العملة', 'من', 'على من / إلى', 'المبلغ المأخوذ', 'العملة المأخوذة']];
   for (const o of [...t.ops].sort((a, b) => a.at - b.at)) {
     const tr = o.trustId && r.trusts[o.trustId];
-    if (o.type === 'expense') rows.push([dateTime(o.at), TYPES[o.type], o.desc, o.amount, code(o.currency), o.paidBy ? 'جيب ' + nameOf(o.paidBy) : '', targetLabel(o)]);
-    if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, code(o.currency), nameOf(o.from), '']);
-    if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, code(o.fromCurrency), '', targetLabel(o), o.toAmount, code(o.toCurrency)]);
-    if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, code(o.currency), o.from, o.to]);
-    if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, code(o.currency), nameOf(o.from), nameOf(o.to)]);
-    if (o.type === 'trust_out') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, code(tr ? tr.op.currency : o.currency), tr ? tr.op.from : '', tr ? tr.op.to : '']);
+    if (o.type === 'expense') rows.push([dateTime(o.at), TYPES[o.type], o.desc, o.amount, isoCode(o.currency), o.paidBy ? 'جيب ' + nameOf(o.paidBy) : '', targetLabel(o)]);
+    if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), '']);
+    if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, isoCode(o.fromCurrency), '', targetLabel(o), o.toAmount, isoCode(o.toCurrency)]);
+    if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), o.from, o.to]);
+    if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), nameOf(o.to)]);
+    if (o.type === 'trust_out') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(tr ? tr.op.currency : o.currency), tr ? tr.op.from : '', tr ? tr.op.to : '']);
   }
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n');
 }

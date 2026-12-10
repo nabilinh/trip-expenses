@@ -75,6 +75,7 @@ h2 { font-size: 17px; margin: 22px 0 8px; }
 }
 .cash .lbl .cur { font-size: 14px; }
 h2 .cur { font-size: 13px; }
+.cur .flag { margin-inline-end: 4px; font-size: 1.15em; letter-spacing: 0; }
 
 /* الأزرار */
 .btn {

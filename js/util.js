@@ -2,7 +2,12 @@
 
 // الرموز الرسمية (ISO) للعملات؛ ما ليس هنا يُعرض كما كُتب. القيمة المحفوظة لا تتغيّر.
 const CODES = { 'دج': 'DZD', 'ر.س': 'SAR', '€': 'EUR', '$': 'USD', 'د.ت': 'TND', 'د.إ': 'AED', 'ج.م': 'EGP', 'د.م': 'MAD', '£': 'GBP' };
-export const code = (c) => CODES[c] || c;
+// العلم مع الرمز (أعلام الإيموجي تظهر على أندرويد وآيفون)
+const FLAGS = { DZD: '🇩🇿', SAR: '🇸🇦', EUR: '🇪🇺', USD: '🇺🇸', TND: '🇹🇳', AED: '🇦🇪', EGP: '🇪🇬', MAD: '🇲🇦', GBP: '🇬🇧' };
+export const flag = (c) => FLAGS[CODES[c] || c] || '';
+// الرمز مع العلم، للنصوص (الملخص والحركة): «🇩🇿 DZD»
+export const code = (c) => { const k = CODES[c] || c; return FLAGS[k] ? `${FLAGS[k]} ${k}` : k; };
+export const isoCode = (c) => CODES[c] || c;
 
 const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
