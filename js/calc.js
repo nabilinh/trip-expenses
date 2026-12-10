@@ -45,7 +45,9 @@ export function compute(trip) {
       }
       case 'expense': {
         const a = toC(op.amount);
-        C(op.currency).spent += a;
+        // دفعه فرد من جيبه: لا يخرج من النقد في يدي، ويُحسب له كأنه أعطاني المبلغ
+        C(op.currency).spent += op.paidBy ? 0 : a;
+        if (op.paidBy) M(op.paidBy, op.currency).given += a;
         const key = op.ids.length > 1 ? 'shared' : 'personal';
         const sh = split(a, op.ids);
         for (const id in sh) M(id, op.currency)[key] += sh[id];
@@ -62,6 +64,7 @@ export function compute(trip) {
       }
       case 'transfer': { // نقل مبلغ من حساب فرد إلى حساب فرد؛ النقد في يدي لا يتغيّر
         const a = toC(op.amount);
+        C(op.currency);
         M(op.from, op.currency).moved -= a;
         M(op.to, op.currency).moved += a;
         break;
@@ -124,7 +127,7 @@ export function settle(trip, res) {
 
 // هل للفرد أي عملية؟ (لمنع حذفه)
 export function memberUsed(trip, id) {
-  return trip.ops.some((o) => o.from === id || (o.type === 'transfer' && o.to === id) || (o.ids && o.ids.includes(id)));
+  return trip.ops.some((o) => o.from === id || o.paidBy === id || (o.type === 'transfer' && o.to === id) || (o.ids && o.ids.includes(id)));
 }
 
 export function currencyUsed(trip, c) {

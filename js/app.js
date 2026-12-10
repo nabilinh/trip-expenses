@@ -150,7 +150,7 @@ function membersTables(r) {
 
 function opLine(op, r) {
   switch (op.type) {
-    case 'expense': return { title: op.desc || 'مصروف', sub: `على ${targetLabel(op)}`, amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
+    case 'expense': return { title: op.desc || 'مصروف', sub: `على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}`, amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
     case 'receipt': return { title: `من ${nameOf(op.from)}`, sub: op.note || 'استلام', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'exchange': return {
       title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
@@ -339,7 +339,9 @@ function openSheet(type, op = null, extra = {}) {
   } else if (type === 'expense') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
       <label class="field">الوصف<input id="fDesc" value="${esc(op?.desc)}" maxlength="80" placeholder="مثلاً: غداء، تاكسي، فندق"></label>
-      ${target()}`;
+      ${target()}
+      <div class="field">دُفع من<div class="chips wrap" role="radiogroup">
+        ${chips('paid', [['', 'نقود الرحلة'], ...people.map(([id, n]) => [id, 'جيب ' + n])], (id) => (op?.paidBy || '') === id)}</div></div>`;
   } else if (type === 'receipt') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
       <div class="field">ممّن<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
@@ -448,7 +450,8 @@ function submitSheet() {
       if (type === 'expense') {
         const tg = readTarget();
         if (!tg.ids.length) return err('اختر على من');
-        data = { amount, currency, desc: val('fDesc'), ...tg };
+        const [paidBy] = pressedVals('paid');
+        data = { amount, currency, desc: val('fDesc'), ...tg, paidBy: paidBy || '' };
       } else if (type === 'receipt') {
         const [from] = pressedVals('from');
         if (!from) return err('اختر ممّن استلمت');
@@ -541,7 +544,7 @@ function csvText() {
   const rows = [['التاريخ', 'النوع', 'الوصف', 'المبلغ', 'العملة', 'من', 'على من / إلى', 'المبلغ المأخوذ', 'العملة المأخوذة']];
   for (const o of [...t.ops].sort((a, b) => a.at - b.at)) {
     const tr = o.trustId && r.trusts[o.trustId];
-    if (o.type === 'expense') rows.push([dateTime(o.at), TYPES[o.type], o.desc, o.amount, o.currency, '', targetLabel(o)]);
+    if (o.type === 'expense') rows.push([dateTime(o.at), TYPES[o.type], o.desc, o.amount, o.currency, o.paidBy ? 'جيب ' + nameOf(o.paidBy) : '', targetLabel(o)]);
     if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, nameOf(o.from), '']);
     if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, o.fromCurrency, '', targetLabel(o), o.toAmount, o.toCurrency]);
     if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, o.from, o.to]);
