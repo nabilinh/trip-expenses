@@ -1,0 +1,126 @@
+// الحسابات فقط — بلا واجهة. كل المبالغ تُحسب بالقروش (أعداد صحيحة) لتفادي أخطاء الكسور.
+// كل عملة حسابها منفصل تماماً.
+
+export const toC = (x) => Math.round(Number(x) * 100);
+
+// يقسم مبلغاً (بالقروش) بالتساوي، والقروش الباقية للأوائل
+export function split(cents, ids) {
+  const out = {};
+  const n = ids.length;
+  if (!n) return out;
+  const base = Math.trunc(cents / n);
+  let rest = cents - base * n;
+  for (const id of ids) {
+    out[id] = base + (rest > 0 ? 1 : 0);
+    if (rest > 0) rest--;
+  }
+  return out;
+}
+
+const emptyCash = () => ({ received: 0, spent: 0, exIn: 0, exOut: 0, trustIn: 0, trustOut: 0 });
+const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0 });
+
+export function compute(trip) {
+  const cash = {};   // cash[عملة]
+  const mem = {};    // mem[فرد][عملة]
+  const trusts = {}; // الأمانات: id → {op, delivered}
+  const C = (c) => (cash[c] ??= emptyCash());
+  const M = (id, c) => ((mem[id] ??= {})[c] ??= emptyMem());
+  for (const m of trip.members) mem[m.id] = {};
+
+  for (const op of trip.ops) {
+    if (op.type === 'trust_in') {
+      C(op.currency).trustIn += toC(op.amount);
+      trusts[op.id] = { op, delivered: 0 };
+    }
+  }
+
+  for (const op of trip.ops) {
+    switch (op.type) {
+      case 'receipt': {
+        const a = toC(op.amount);
+        C(op.currency).received += a;
+        M(op.from, op.currency).given += a;
+        break;
+      }
+      case 'expense': {
+        const a = toC(op.amount);
+        C(op.currency).spent += a;
+        const key = op.ids.length > 1 ? 'shared' : 'personal';
+        const sh = split(a, op.ids);
+        for (const id in sh) M(id, op.currency)[key] += sh[id];
+        break;
+      }
+      case 'exchange': {
+        const f = toC(op.fromAmount), t = toC(op.toAmount);
+        C(op.fromCurrency).exOut += f;
+        C(op.toCurrency).exIn += t;
+        const sf = split(f, op.ids), st = split(t, op.ids);
+        for (const id in sf) M(id, op.fromCurrency).exch -= sf[id];
+        for (const id in st) M(id, op.toCurrency).exch += st[id];
+        break;
+      }
+      case 'trust_out': {
+        const a = toC(op.amount);
+        const tr = trusts[op.trustId];
+        const cur = tr ? tr.op.currency : op.currency;
+        C(cur).trustOut += a;
+        if (tr) tr.delivered += a;
+        break;
+      }
+    }
+  }
+
+  for (const c in cash) {
+    const x = cash[c];
+    x.trip = x.received - x.spent + x.exIn - x.exOut;
+    x.trust = x.trustIn - x.trustOut;
+    x.total = x.trip + x.trust;
+  }
+  for (const id in mem) {
+    for (const c in mem[id]) {
+      const x = mem[id][c];
+      x.total = x.shared + x.personal;
+      x.balance = x.given + x.exch - x.total; // موجب = له، سالب = عليه
+    }
+  }
+  for (const id in trusts) {
+    const t = trusts[id];
+    t.amount = toC(t.op.amount);
+    t.remaining = t.amount - t.delivered;
+  }
+
+  // العملات المستعملة بترتيب قائمة الرحلة
+  const used = trip.currencies.filter((c) => cash[c]);
+  for (const c in cash) if (!used.includes(c)) used.push(c);
+
+  return { cash, mem, trusts, used, hasExchange: trip.ops.some((o) => o.type === 'exchange') };
+}
+
+// التسوية: رصيد كل فرد بعملة واحدة حسب الأسعار المكتوبة. يرجع null إن نقص سعر.
+export function settle(trip, res) {
+  const base = trip.baseCurrency;
+  const rates = trip.rates || {};
+  const out = {};
+  for (const m of trip.members) {
+    let sum = 0, missing = false;
+    for (const c in res.mem[m.id] || {}) {
+      const bal = res.mem[m.id][c].balance;
+      if (!bal) continue;
+      const r = c === base ? 1 : Number(rates[c]);
+      if (!r) { missing = true; continue; }
+      sum += bal * r;
+    }
+    out[m.id] = missing ? null : Math.round(sum);
+  }
+  return out;
+}
+
+// هل للفرد أي عملية؟ (لمنع حذفه)
+export function memberUsed(trip, id) {
+  return trip.ops.some((o) => o.from === id || (o.ids && o.ids.includes(id)));
+}
+
+export function currencyUsed(trip, c) {
+  return trip.ops.some((o) => o.currency === c || o.fromCurrency === c || o.toCurrency === c);
+}

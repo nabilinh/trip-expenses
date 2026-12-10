@@ -1,0 +1,69 @@
+// أدوات صغيرة: تنسيق الأرقام والتاريخ، قراءة المبالغ، الحماية من HTML.
+
+const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+
+// قروش → نص بأرقام لاتينية: 1,250.5
+export const money = (cents) => nf.format(cents / 100);
+
+// نص يكتبه المستخدم → رقم (يقبل ٠-٩ والفاصلة العربية)
+export function parseAmount(s) {
+  if (s == null) return NaN;
+  s = String(s).trim()
+    .replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 1632)
+    .replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 1776)
+    .replace(/[٫,،]/g, '.')
+    .replace(/[\s٬]/g, '');
+  if (!/^\d*\.?\d+$|^\d+\.$/.test(s)) return NaN;
+  return Math.round(parseFloat(s) * 100) / 100;
+}
+
+const p2 = (n) => String(n).padStart(2, '0');
+// 2026-12-10 14:30 — بلا ثوانٍ
+export function dateTime(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+export const today = () => dateTime(Date.now()).slice(0, 10);
+
+export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+    return ok;
+  }
+}
+
+// حفظ ملف: المشاركة إن أمكن (آيفون/أندرويد)، وإلا تنزيل عادي
+export async function saveFile(name, text, type) {
+  const blob = new Blob([text], { type });
+  try {
+    const file = new File([blob], name, { type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: name });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}

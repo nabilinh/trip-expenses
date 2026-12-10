@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>مصاريف الرحلة</title>
+  <meta name="theme-color" content="#0d5c4b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="مصاريف الرحلة">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <label class="tripsel">
+      <span class="vh">الرحلة الحالية</span>
+      <select id="tripSel"></select>
+    </label>
+  </header>
+
+  <div id="update" class="update" hidden>
+    يوجد تحديث جديد للتطبيق. <button class="btn sm">تحديث الآن</button>
+  </div>
+
+  <main id="main"></main>
+
+  <nav id="nav">
+    <button data-tab="home">الرئيسية</button>
+    <button data-tab="ops">العمليات</button>
+    <button data-tab="people">الأفراد</button>
+    <button data-tab="more">المزيد</button>
+  </nav>
+
+  <div id="sheet" class="sheet" hidden></div>
+  <div id="toast" class="toast" role="status"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,741 @@
+// الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
+import * as db from './store.js';
+import { compute, settle, memberUsed, currencyUsed, toC } from './calc.js';
+import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile } from './util.js';
+
+const DEFAULT_CURRENCIES = ['دج', 'ر.س', '€', '$', 'د.ت'];
+const TYPES = {
+  expense: 'مصروف',
+  receipt: 'استلام',
+  exchange: 'صرف عملة',
+  trust_in: 'أمانة مستلمة',
+  trust_out: 'تسليم أمانة',
+};
+
+const S = {
+  trips: [], trip: null, tab: 'home', filter: 'all',
+  open: null,     // العملية المفتوحة في القائمة
+  confirm: null,  // ما ينتظر تأكيد الحذف
+  edit: null,     // ما يُعدَّل داخل الصفحة (اسم فرد/رحلة)
+  sheet: null,    // النموذج المفتوح {type, op}
+  importData: null,
+};
+
+const $ = (s, root = document) => root.querySelector(s);
+const main = $('#main');
+const sheetEl = $('#sheet');
+
+// ---------- البيانات ----------
+function newTrip(name) {
+  return {
+    id: uid(), name, createdAt: Date.now(),
+    currencies: [...DEFAULT_CURRENCIES], defaultCurrency: 'دج',
+    baseCurrency: 'ر.س', rates: {}, members: [], ops: [], last: {},
+  };
+}
+
+function normalizeTrip(t) {
+  return {
+    ...newTrip(t.name || 'رحلة'), ...t,
+    members: Array.isArray(t.members) ? t.members : [],
+    ops: Array.isArray(t.ops) ? t.ops : [],
+    currencies: Array.isArray(t.currencies) && t.currencies.length ? t.currencies : [...DEFAULT_CURRENCIES],
+    rates: t.rates || {}, last: t.last || {},
+  };
+}
+
+async function save() {
+  await db.saveTrip(S.trip);
+  render();
+}
+
+const T = () => S.trip;
+const nameOf = (id) => (T().members.find((m) => m.id === id) || { name: '؟' }).name;
+const targetLabel = (op) => (op.mode === 'all' ? 'الكل' : op.ids.map(nameOf).join('، '));
+const cur = (c) => `<span class="cur">${esc(c)}</span>`;
+
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+// ---------- الرسم ----------
+function render() {
+  const sel = $('#tripSel');
+  sel.innerHTML = S.trips.map((t) =>
+    `<option value="${esc(t.id)}" ${t.id === T().id ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+  document.querySelectorAll('#nav button').forEach((b) =>
+    b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'));
+  main.innerHTML = { home: viewHome, ops: viewOps, people: viewPeople, more: viewMore }[S.tab]();
+}
+
+function balanceCell(b) {
+  if (!b) return '<td class="num">0</td>';
+  return b > 0
+    ? `<td class="num pos">له ${money(b)}</td>`
+    : `<td class="num neg">عليه ${money(-b)}</td>`;
+}
+
+function viewHome() {
+  const t = T();
+  const r = compute(t);
+  const list = r.used.length ? r.used : [t.defaultCurrency];
+  const cards = list.map((c) => {
+    const x = r.cash[c] || { total: 0, received: 0, spent: 0, exIn: 0, exOut: 0, trust: 0 };
+    const ex = x.exIn - x.exOut;
+    return `<section class="cash">
+      <div class="lbl">في يدي ${cur(c)}</div>
+      <div class="big ${x.total < 0 ? 'neg' : ''}">${money(x.total)}</div>
+      <dl>
+        <div><dt>المستلم</dt><dd>${money(x.received)}</dd></div>
+        <div><dt>المصروف</dt><dd>${money(x.spent)}</dd></div>
+        ${x.exIn || x.exOut ? `<div><dt>صرف عملة</dt><dd>${ex >= 0 ? '+' : '−'}${money(Math.abs(ex))}</dd></div>` : ''}
+        ${x.trust ? `<div><dt>منها أمانات</dt><dd>${money(x.trust)}</dd></div>` : ''}
+      </dl>
+    </section>`;
+  }).join('');
+
+  const actions = `<div class="actions">
+    <button class="btn primary" data-act="new" data-type="expense">＋ مصروف</button>
+    <button class="btn" data-act="new" data-type="receipt">＋ استلام</button>
+    <button class="btn" data-act="new" data-type="exchange">صرف عملة</button>
+    <button class="btn" data-act="new" data-type="trust_in">أمانة</button>
+  </div>`;
+
+  const pending = Object.values(r.trusts).filter((x) => x.remaining > 0);
+  const trustsHtml = pending.length ? `<h2>أمانات لم تُسلَّم</h2><ul class="list">${pending.map((x) => `
+    <li class="row"><div class="grow"><b>${esc(x.op.from || '—')}</b> ← ${esc(x.op.to || '—')}
+      ${x.op.note ? `<div class="sub">${esc(x.op.note)}</div>` : ''}</div>
+      <div class="num">${money(x.remaining)} ${cur(x.op.currency)}</div>
+      <button class="btn sm" data-act="deliver" data-id="${esc(x.op.id)}">تسليم</button></li>`).join('')}</ul>` : '';
+
+  const empty = !t.members.length
+    ? `<div class="empty">ابدأ بإضافة أفراد العائلة.<button class="btn primary" data-act="tab" data-tab="people">إضافة الأفراد</button></div>`
+    : '';
+
+  return `${cards}${actions}${empty}${trustsHtml}${membersTables(r)}
+    ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
+}
+
+function membersTables(r) {
+  const t = T();
+  if (!t.members.length) return '';
+  return r.used.map((c) => {
+    const rows = t.members.filter((m) => r.mem[m.id] && r.mem[m.id][c]);
+    if (!rows.length) return '';
+    const ex = r.hasExchange;
+    const sum = { shared: 0, personal: 0, total: 0, given: 0, exch: 0, balance: 0 };
+    const body = rows.map((m) => {
+      const x = r.mem[m.id][c];
+      for (const k in sum) sum[k] += x[k];
+      return `<tr><th>${esc(m.name)}</th><td class="num">${money(x.shared)}</td><td class="num">${money(x.personal)}</td>
+        <td class="num">${money(x.total)}</td><td class="num">${money(x.given)}</td>
+        ${ex ? `<td class="num">${money(x.exch)}</td>` : ''}${balanceCell(x.balance)}</tr>`;
+    }).join('');
+    return `<h2>حساب الأفراد ${cur(c)}</h2><div class="scroll"><table>
+      <thead><tr><th>الاسم</th><th>المشترك</th><th>الشخصي</th><th>المجموع</th><th>أعطاني</th>${ex ? '<th>صرف عملة</th>' : ''}<th>الرصيد</th></tr></thead>
+      <tbody>${body}</tbody>
+      <tfoot><tr><th>المجموع</th><td class="num">${money(sum.shared)}</td><td class="num">${money(sum.personal)}</td>
+        <td class="num">${money(sum.total)}</td><td class="num">${money(sum.given)}</td>${ex ? `<td class="num">${money(sum.exch)}</td>` : ''}
+        ${balanceCell(sum.balance)}</tr></tfoot></table></div>`;
+  }).join('');
+}
+
+function opLine(op, r) {
+  switch (op.type) {
+    case 'expense': return { title: op.desc || 'مصروف', sub: `على ${targetLabel(op)}`, amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
+    case 'receipt': return { title: `من ${nameOf(op.from)}`, sub: op.note || 'استلام', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
+    case 'exchange': return {
+      title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
+      sub: `لـ ${esc(targetLabel(op))}${op.note ? ' · ' + esc(op.note) : ''}`, amt: '', cls: '', raw: true };
+    case 'trust_in': return { title: `أمانة من ${op.from || '—'} إلى ${op.to || '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
+    case 'trust_out': {
+      const tr = r.trusts[op.trustId];
+      return { title: `تسليم أمانة إلى ${tr ? tr.op.to || '—' : '—'}`, sub: op.note || '', amt: `−${money(toC(op.amount))} ${cur(tr ? tr.op.currency : op.currency)}`, cls: 'muted' };
+    }
+  }
+  return { title: '?', sub: '', amt: '' };
+}
+
+function viewOps() {
+  const t = T();
+  const r = compute(t);
+  const ops = [...t.ops].sort((a, b) => b.at - a.at).filter((o) => S.filter === 'all' || o.type === S.filter);
+  const filters = [['all', 'الكل'], ...Object.entries(TYPES)].map(([k, v]) =>
+    `<button class="chip" data-act="filter" data-f="${k}" aria-pressed="${S.filter === k}">${v}</button>`).join('');
+  if (!t.ops.length) return `<div class="empty">لا توجد عمليات بعد.<button class="btn primary" data-act="new" data-type="expense">＋ مصروف</button></div>`;
+  return `<div class="chips scroll">${filters}</div><ul class="list ops">${ops.map((op) => {
+    const l = opLine(op, r);
+    const isOpen = S.open === op.id;
+    let extra = '';
+    if (isOpen && S.confirm === 'op:' + op.id) {
+      const n = op.type === 'trust_in' ? t.ops.filter((o) => o.trustId === op.id).length : 0;
+      extra = `<div class="confirm">حذف هذه العملية${n ? ` ومعها ${n} تسليم` : ''}؟
+        <button class="btn danger" data-act="delOp" data-id="${esc(op.id)}">نعم، احذف</button>
+        <button class="btn" data-act="cancel">إلغاء</button></div>`;
+    } else if (isOpen) {
+      const tr = r.trusts[op.id];
+      extra = `<div class="opacts">
+        <button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>
+        ${tr && tr.remaining > 0 ? `<button class="btn" data-act="deliver" data-id="${esc(op.id)}">تسليم</button>` : ''}
+        <button class="btn danger-o" data-act="askDel" data-id="${esc(op.id)}">حذف</button></div>`;
+    }
+    return `<li class="op ${isOpen ? 'open' : ''}">
+      <button class="opmain" data-act="toggleOp" data-id="${esc(op.id)}">
+        <span class="grow"><span class="ttl">${l.raw ? l.title : esc(l.title)}</span>
+          <span class="sub">${[TYPES[op.type], l.raw ? l.sub : esc(l.sub), dateTime(op.at)].filter(Boolean).join(' · ')}</span></span>
+        <span class="num ${l.cls}">${l.amt}</span></button>${extra}</li>`;
+  }).join('')}</ul>`;
+}
+
+function viewPeople() {
+  const t = T();
+  const items = t.members.map((m) => {
+    if (S.edit === 'm:' + m.id) {
+      return `<li class="row"><input id="editName" class="grow" value="${esc(m.name)}" maxlength="40">
+        <button class="btn primary" data-act="saveMember" data-id="${esc(m.id)}">حفظ</button>
+        <button class="btn" data-act="cancel">إلغاء</button></li>`;
+    }
+    if (S.confirm === 'm:' + m.id) {
+      return `<li class="row confirm">حذف «${esc(m.name)}»؟
+        <button class="btn danger" data-act="delMember" data-id="${esc(m.id)}">نعم، احذف</button>
+        <button class="btn" data-act="cancel">إلغاء</button></li>`;
+    }
+    const used = memberUsed(t, m.id);
+    return `<li class="row"><span class="grow">${esc(m.name)}${used ? '<span class="sub">له عمليات</span>' : ''}</span>
+      <button class="btn sm" data-act="editMember" data-id="${esc(m.id)}">تعديل</button>
+      ${used ? '' : `<button class="btn sm danger-o" data-act="askDelMember" data-id="${esc(m.id)}">حذف</button>`}</li>`;
+  }).join('');
+  return `<h2>أفراد العائلة</h2>
+    <form class="row" data-form="addMember"><input id="newName" class="grow" placeholder="الاسم" maxlength="40" autocomplete="off">
+      <button class="btn primary">إضافة</button></form>
+    <ul class="list">${items || '<li class="empty">لا أحد بعد.</li>'}</ul>
+    <p class="hint">لا يُحذف الاسم إن كانت له عمليات.</p>`;
+}
+
+function viewMore() {
+  const t = T();
+  const r = compute(t);
+  // الرحلات
+  const trips = S.trips.map((x) => {
+    if (S.edit === 't:' + x.id) {
+      return `<li class="row"><input id="editTrip" class="grow" value="${esc(x.name)}" maxlength="60">
+        <button class="btn primary" data-act="saveTrip" data-id="${esc(x.id)}">حفظ</button>
+        <button class="btn" data-act="cancel">إلغاء</button></li>`;
+    }
+    if (S.confirm === 't:' + x.id) {
+      return `<li class="row confirm">حذف رحلة «${esc(x.name)}» وكل عملياتها؟
+        <button class="btn danger" data-act="delTrip" data-id="${esc(x.id)}">نعم، احذف</button>
+        <button class="btn" data-act="cancel">إلغاء</button></li>`;
+    }
+    const isCur = x.id === t.id;
+    return `<li class="row"><span class="grow">${isCur ? '<b>' : ''}${esc(x.name)}${isCur ? '</b> <span class="sub">الحالية</span>' : ''}
+      <span class="sub">${x.ops.length} عملية · ${dateTime(x.createdAt).slice(0, 10)}</span></span>
+      ${isCur ? '' : `<button class="btn sm" data-act="pickTrip" data-id="${esc(x.id)}">اختيار</button>`}
+      <button class="btn sm" data-act="editTrip" data-id="${esc(x.id)}">تسمية</button>
+      <button class="btn sm danger-o" data-act="askDelTrip" data-id="${esc(x.id)}">حذف</button></li>`;
+  }).join('');
+
+  // العملات
+  const curChips = t.currencies.map((c) => {
+    const used = currencyUsed(t, c);
+    return `<span class="chip static">${esc(c)}${used ? '' : ` <button class="x" data-act="delCur" data-c="${esc(c)}" aria-label="حذف ${esc(c)}">✕</button>`}</span>`;
+  }).join('');
+  const opt = (list, v) => list.map((c) => `<option ${c === v ? 'selected' : ''}>${esc(c)}</option>`).join('');
+
+  // التسوية
+  const others = r.used.filter((c) => c !== t.baseCurrency);
+  const rates = others.map((c) => `<label class="rate">1 ${esc(c)} =
+    <input inputmode="decimal" data-act="rate" data-c="${esc(c)}" value="${t.rates[c] ?? ''}" placeholder="السعر"> ${esc(t.baseCurrency)}</label>`).join('');
+  const st = settle(t, r);
+  const stRows = t.members.map((m) => {
+    const parts = Object.entries(r.mem[m.id] || {}).filter(([, x]) => x.balance)
+      .map(([c, x]) => `${x.balance > 0 ? '+' : '−'}${money(Math.abs(x.balance))} ${esc(c)}`).join('<br>') || '0';
+    const v = st[m.id];
+    return `<tr><th>${esc(m.name)}</th><td class="num">${parts}</td>${v == null ? '<td class="num muted">ينقص سعر</td>' : balanceCell(v)}</tr>`;
+  }).join('');
+
+  const imp = S.importData ? `<div class="confirm">الملف فيه ${S.importData.length} رحلة.
+      ${S.importData.some((x) => S.trips.find((y) => y.id === x.id)) ? '<br>بعضها موجود هنا.' : ''}
+      <button class="btn danger" data-act="importReplace">استبدال الموجود</button>
+      <button class="btn" data-act="importCopy">إضافة كنسخة</button>
+      <button class="btn" data-act="importCancel">إلغاء</button></div>` : '';
+
+  return `<h2>الرحلات</h2><ul class="list">${trips}</ul>
+    <form class="row" data-form="addTrip"><input id="newTrip" class="grow" placeholder="اسم رحلة جديدة" maxlength="60" autocomplete="off">
+      <button class="btn primary">إنشاء</button></form>
+
+    <h2>العملات</h2><div class="chips wrap">${curChips}</div>
+    <form class="row" data-form="addCur"><input id="newCur" class="grow" placeholder="عملة جديدة (مثلاً: ج.م)" maxlength="8" autocomplete="off">
+      <button class="btn">إضافة</button></form>
+    <label class="field">العملة الافتراضية للتسجيل
+      <select data-act="defCur">${opt(t.currencies, t.defaultCurrency)}</select></label>
+
+    <h2>التسوية في نهاية الرحلة</h2>
+    <label class="field">أحسب الحساب النهائي بـ
+      <select data-act="baseCur">${opt(t.currencies, t.baseCurrency)}</select></label>
+    ${rates ? `<div class="rates">${rates}</div>` : ''}
+    ${t.members.length ? `<div class="scroll"><table><thead><tr><th>الاسم</th><th>الرصيد بكل عملة</th><th>المجموع ${esc(t.baseCurrency)}</th></tr></thead><tbody>${stRows}</tbody></table></div>` : ''}
+    <p class="hint">اكتب سعر كل عملة عند التسليم. «+» له، «−» عليه.</p>
+
+    <h2>النسخ الاحتياطي</h2>
+    <div class="actions">
+      <button class="btn" data-act="exportJson">تصدير نسخة (JSON)</button>
+      <button class="btn" data-act="importJson">استيراد نسخة</button>
+      <button class="btn" data-act="exportCsv">تصدير CSV</button>
+    </div>${imp}
+    <input type="file" id="fileIn" accept=".json,application/json" hidden>
+    <p class="hint">البيانات محفوظة في هذا الهاتف فقط. صدّر نسخة كل يوم أو يومين وأرسلها لنفسك.</p>
+    <p class="hint center">الإصدار <span id="ver">—</span></p>`;
+}
+
+// ---------- النماذج ----------
+function chips(group, list, pressed, multi = false) {
+  return list.map(([v, label]) => `<button type="button" class="chip" data-chip="${group}" data-v="${esc(v)}"
+    ${multi ? '' : 'role="radio"'} aria-pressed="${pressed(v)}">${esc(label)}</button>`).join('');
+}
+
+function openSheet(type, op = null, extra = {}) {
+  const t = T();
+  S.sheet = { type, op };
+  const c0 = op ? (op.currency || op.fromCurrency) : (t.last[type] || t.defaultCurrency);
+  const curs = t.currencies.map((c) => [c, c]);
+  const amt = (id, v, label = 'المبلغ') => `<label class="field">${label}
+    <input id="${id}" class="amount" inputmode="decimal" autocomplete="off" value="${v ?? ''}" placeholder="0"></label>`;
+  const curRow = (g, v) => `<div class="chips wrap" role="radiogroup">${chips(g, curs, (c) => c === v)}</div>`;
+  const people = t.members.map((m) => [m.id, m.name]);
+  const target = () => {
+    const all = !op || op.mode === 'all';
+    return `<div class="field">على من<div class="chips wrap">
+      <button type="button" class="chip" data-chip="all" aria-pressed="${all}">الكل</button>
+      ${chips('tg', people, (id) => !all && op.ids.includes(id), true)}</div></div>`;
+  };
+  let body = '';
+  const needMembers = ['expense', 'receipt', 'exchange'].includes(type) && !t.members.length;
+
+  if (needMembers) {
+    body = `<div class="empty">أضف أفراد العائلة أولاً.</div>`;
+  } else if (type === 'expense') {
+    body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
+      <label class="field">الوصف<input id="fDesc" value="${esc(op?.desc)}" maxlength="80" placeholder="مثلاً: غداء، تاكسي، فندق"></label>
+      ${target()}`;
+  } else if (type === 'receipt') {
+    body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
+      <div class="field">ممّن<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
+      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+  } else if (type === 'exchange') {
+    const to0 = op ? op.toCurrency : (t.last.exchangeTo || t.baseCurrency);
+    body = `${amt('fFrom', op?.fromAmount, 'دفعتُ')}${curRow('cur', c0)}
+      ${amt('fTo', op?.toAmount, 'وأخذتُ')}${curRow('cur2', to0)}
+      <p class="hint" id="rateHint"></p>
+      ${target()}
+      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+  } else if (type === 'trust_in') {
+    body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
+      <label class="field">من<input id="fFrom" value="${esc(op?.from)}" maxlength="40" placeholder="صاحب الأمانة"></label>
+      <label class="field">إلى<input id="fTo" value="${esc(op?.to)}" maxlength="40" placeholder="من سأسلّمها له"></label>
+      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+  } else if (type === 'trust_out') {
+    const r = compute(t);
+    const trustId = op ? op.trustId : extra.trustId;
+    const tr = r.trusts[trustId];
+    if (!tr) { toast('الأمانة غير موجودة'); S.sheet = null; return; }
+    const max = tr.remaining + (op ? toC(op.amount) : 0);
+    S.sheet.max = max;
+    S.sheet.trustId = trustId;
+    body = `<p class="hint">أمانة من <b>${esc(tr.op.from || '—')}</b> إلى <b>${esc(tr.op.to || '—')}</b> — الباقي ${money(max)} ${esc(tr.op.currency)}</p>
+      ${amt('fAmount', op ? op.amount : max / 100, `المبلغ المسلَّم (${esc(tr.op.currency)})`)}
+      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+  }
+
+  sheetEl.innerHTML = `<form class="panel" data-form="sheet" novalidate>
+    <h2>${op ? 'تعديل ' : ''}${TYPES[type]}</h2>
+    ${body}
+    <p class="err" id="fErr" role="alert"></p>
+    <div class="bar">
+      ${needMembers ? `<button type="button" class="btn primary" data-act="goPeople">إضافة الأفراد</button>`
+        : '<button class="btn primary">حفظ</button>'}
+      <button type="button" class="btn" data-act="closeSheet">إلغاء</button>
+    </div></form>`;
+  sheetEl.hidden = false;
+  document.body.classList.add('noscroll');
+  if (!history.state || !history.state.sheet) history.pushState({ sheet: 1 }, '');
+  updateRateHint();
+  const first = $('.amount', sheetEl);
+  if (first && !op) setTimeout(() => first.focus(), 50);
+}
+
+function closeSheet(fromPop = false) {
+  if (sheetEl.hidden) return;
+  sheetEl.hidden = true;
+  sheetEl.innerHTML = '';
+  S.sheet = null;
+  document.body.classList.remove('noscroll');
+  if (!fromPop && history.state && history.state.sheet) history.back();
+}
+
+const pressedVals = (g) => [...sheetEl.querySelectorAll(`[data-chip="${g}"][aria-pressed="true"]`)].map((b) => b.dataset.v);
+
+function updateRateHint() {
+  const h = $('#rateHint', sheetEl);
+  if (!h) return;
+  const f = parseAmount($('#fFrom', sheetEl).value), to = parseAmount($('#fTo', sheetEl).value);
+  const [a] = pressedVals('cur'), [b] = pressedVals('cur2');
+  h.textContent = f > 0 && to > 0 ? `السعر: 1 ${a} = ${+(to / f).toFixed(4)} ${b}` : '';
+}
+
+function readTarget() {
+  const allOn = sheetEl.querySelector('[data-chip="all"]').getAttribute('aria-pressed') === 'true';
+  const ids = allOn ? T().members.map((m) => m.id) : pressedVals('tg');
+  return { mode: allOn ? 'all' : ids.length === 1 ? 'one' : 'group', ids };
+}
+
+function submitSheet() {
+  const t = T();
+  const { type, op } = S.sheet;
+  const err = (m) => { $('#fErr', sheetEl).textContent = m; };
+  const val = (id) => ($('#' + id, sheetEl)?.value || '').trim();
+  let data;
+
+  if (type === 'exchange') {
+    const fromAmount = parseAmount(val('fFrom')), toAmount = parseAmount(val('fTo'));
+    const [fromCurrency] = pressedVals('cur'), [toCurrency] = pressedVals('cur2');
+    if (!(fromAmount > 0) || !(toAmount > 0)) return err('اكتب المبلغين');
+    if (fromCurrency === toCurrency) return err('اختر عملتين مختلفتين');
+    const tg = readTarget();
+    if (!tg.ids.length) return err('اختر لمن هذا الصرف');
+    data = { fromAmount, fromCurrency, toAmount, toCurrency, ...tg, note: val('fNote') };
+    t.last.exchange = fromCurrency;
+    t.last.exchangeTo = toCurrency;
+  } else {
+    const amount = parseAmount(val('fAmount'));
+    if (!(amount > 0)) return err('اكتب المبلغ');
+    if (type === 'trust_out') {
+      if (toC(amount) > S.sheet.max) return err(`أكثر من الباقي (${money(S.sheet.max)})`);
+      const tr = t.ops.find((o) => o.id === S.sheet.trustId);
+      data = { amount, trustId: S.sheet.trustId, currency: tr.currency, note: val('fNote') };
+    } else {
+      const [currency] = pressedVals('cur');
+      if (!currency) return err('اختر العملة');
+      t.last[type] = currency;
+      if (type === 'expense') {
+        const tg = readTarget();
+        if (!tg.ids.length) return err('اختر على من');
+        data = { amount, currency, desc: val('fDesc'), ...tg };
+      } else if (type === 'receipt') {
+        const [from] = pressedVals('from');
+        if (!from) return err('اختر ممّن استلمت');
+        data = { amount, currency, from, note: val('fNote') };
+      } else if (type === 'trust_in') {
+        data = { amount, currency, from: val('fFrom'), to: val('fTo'), note: val('fNote') };
+      }
+    }
+  }
+
+  if (op) Object.assign(op, data);
+  else t.ops.push({ id: uid(), type, at: Date.now(), ...data });
+  closeSheet();
+  S.open = null;
+  save().then(() => toast(op ? 'عُدِّلت' : 'حُفظت'));
+}
+
+sheetEl.addEventListener('click', (e) => {
+  if (e.target === sheetEl) return closeSheet();
+  const chip = e.target.closest('[data-chip]');
+  if (chip) {
+    const g = chip.dataset.chip;
+    if (g === 'tg') {
+      chip.setAttribute('aria-pressed', chip.getAttribute('aria-pressed') !== 'true');
+      const any = pressedVals('tg').length > 0;
+      sheetEl.querySelector('[data-chip="all"]').setAttribute('aria-pressed', !any);
+    } else if (g === 'all') {
+      chip.setAttribute('aria-pressed', 'true');
+      sheetEl.querySelectorAll('[data-chip="tg"]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    } else {
+      sheetEl.querySelectorAll(`[data-chip="${g}"]`).forEach((b) => b.setAttribute('aria-pressed', b === chip));
+    }
+    updateRateHint();
+    return;
+  }
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  if (b.dataset.act === 'closeSheet') closeSheet();
+  if (b.dataset.act === 'goPeople') { closeSheet(); S.tab = 'people'; render(); }
+});
+sheetEl.addEventListener('input', updateRateHint);
+sheetEl.addEventListener('submit', (e) => { e.preventDefault(); submitSheet(); });
+window.addEventListener('popstate', () => closeSheet(true));
+
+// ---------- الملخص والتصدير ----------
+function summaryText() {
+  const t = T();
+  const r = compute(t);
+  const L = [`🧳 ${t.name} — ${dateTime(Date.now())}`, ''];
+  L.push('💰 في يدي:');
+  for (const c of r.used) {
+    const x = r.cash[c];
+    L.push(`• ${money(x.total)} ${c}${x.trust ? ` (منها أمانات ${money(x.trust)})` : ''} — مستلم ${money(x.received)}، مصروف ${money(x.spent)}${x.exIn || x.exOut ? `، صرف عملة ${x.exIn - x.exOut >= 0 ? '+' : '−'}${money(Math.abs(x.exIn - x.exOut))}` : ''}`);
+  }
+  L.push('', '👥 حساب الأفراد:');
+  for (const m of t.members) {
+    const cs = Object.entries(r.mem[m.id] || {});
+    if (!cs.length) continue;
+    L.push(`*${m.name}*`);
+    for (const [c, x] of cs) {
+      const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
+      L.push(`  ${c}: مشترك ${money(x.shared)}، شخصي ${money(x.personal)}، أعطى ${money(x.given)}${x.exch ? `، صرف ${money(x.exch)}` : ''} ← ${bal}`);
+    }
+  }
+  const st = settle(t, r);
+  if (r.used.some((c) => c !== t.baseCurrency) && t.members.every((m) => st[m.id] != null)) {
+    L.push('', `🧾 التسوية بـ ${t.baseCurrency}:`);
+    for (const m of t.members) {
+      const v = st[m.id];
+      L.push(`• ${m.name}: ${v > 0 ? `له ${money(v)}` : v < 0 ? `عليه ${money(-v)}` : 'صفر'}`);
+    }
+  }
+  const pend = Object.values(r.trusts).filter((x) => x.remaining > 0);
+  if (pend.length) {
+    L.push('', '📦 أمانات لم تُسلَّم:');
+    for (const x of pend) L.push(`• من ${x.op.from || '—'} إلى ${x.op.to || '—'}: ${money(x.remaining)} ${x.op.currency}`);
+  }
+  return L.join('\n');
+}
+
+function csvText() {
+  const t = T();
+  const r = compute(t);
+  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['التاريخ', 'النوع', 'الوصف', 'المبلغ', 'العملة', 'من', 'على من / إلى', 'المبلغ المأخوذ', 'العملة المأخوذة']];
+  for (const o of [...t.ops].sort((a, b) => a.at - b.at)) {
+    const tr = o.trustId && r.trusts[o.trustId];
+    if (o.type === 'expense') rows.push([dateTime(o.at), TYPES[o.type], o.desc, o.amount, o.currency, '', targetLabel(o)]);
+    if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, nameOf(o.from), '']);
+    if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, o.fromCurrency, '', targetLabel(o), o.toAmount, o.toCurrency]);
+    if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, o.from, o.to]);
+    if (o.type === 'trust_out') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, tr ? tr.op.currency : o.currency, tr ? tr.op.from : '', tr ? tr.op.to : '']);
+  }
+  return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n');
+}
+
+const fileName = (ext) => `${T().name.replace(/[\\/:*?"<>|]/g, '')}-${today()}.${ext}`;
+
+async function onFile(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    const trips = Array.isArray(data) ? data : data.trips;
+    if (!Array.isArray(trips) || !trips.length || !trips.every((x) => x && x.id && Array.isArray(x.ops))) throw 0;
+    S.importData = trips.map(normalizeTrip);
+    render();
+  } catch {
+    toast('الملف غير صالح');
+  }
+}
+
+async function doImport(replace) {
+  let last = null;
+  for (let tr of S.importData) {
+    if (!replace && S.trips.find((y) => y.id === tr.id)) tr = { ...tr, id: uid(), name: tr.name + ' (نسخة)' };
+    await db.saveTrip(tr);
+    last = tr;
+  }
+  S.importData = null;
+  S.trips = (await db.allTrips()).map(normalizeTrip);
+  S.trip = S.trips.find((x) => x.id === last.id);
+  await db.setMeta('current', S.trip.id);
+  render();
+  toast('تم الاستيراد');
+}
+
+// ---------- الأحداث ----------
+main.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const t = T();
+  const id = b.dataset.id;
+  switch (b.dataset.act) {
+    case 'tab': S.tab = b.dataset.tab; break;
+    case 'new': openSheet(b.dataset.type); return;
+    case 'deliver': openSheet('trust_out', null, { trustId: id }); return;
+    case 'filter': S.filter = b.dataset.f; break;
+    case 'toggleOp': S.open = S.open === id ? null : id; S.confirm = null; break;
+    case 'editOp': {
+      const op = t.ops.find((o) => o.id === id);
+      openSheet(op.type, op);
+      return;
+    }
+    case 'askDel': S.confirm = 'op:' + id; break;
+    case 'delOp':
+      t.ops = t.ops.filter((o) => o.id !== id && o.trustId !== id);
+      S.open = S.confirm = null;
+      await save(); toast('حُذفت'); return;
+    case 'cancel': S.confirm = S.edit = null; break;
+    case 'editMember': S.edit = 'm:' + id; S.confirm = null; render(); $('#editName')?.focus(); return;
+    case 'saveMember': {
+      const v = $('#editName').value.trim();
+      if (!v) return toast('اكتب الاسم');
+      t.members.find((m) => m.id === id).name = v;
+      S.edit = null; await save(); return;
+    }
+    case 'askDelMember': S.confirm = 'm:' + id; S.edit = null; break;
+    case 'delMember':
+      if (memberUsed(t, id)) { toast('له عمليات، لا يُحذف'); S.confirm = null; break; }
+      t.members = t.members.filter((m) => m.id !== id);
+      S.confirm = null; await save(); return;
+    case 'copy': toast((await copyText(summaryText())) ? 'نُسخ الملخص' : 'تعذّر النسخ'); return;
+    case 'pickTrip': await pickTrip(id); return;
+    case 'editTrip': S.edit = 't:' + id; S.confirm = null; render(); $('#editTrip')?.focus(); return;
+    case 'saveTrip': {
+      const v = $('#editTrip').value.trim();
+      if (!v) return toast('اكتب الاسم');
+      const tr = S.trips.find((x) => x.id === id);
+      tr.name = v;
+      S.edit = null;
+      await db.saveTrip(tr); render(); return;
+    }
+    case 'askDelTrip': S.confirm = 't:' + id; S.edit = null; break;
+    case 'delTrip': {
+      await db.deleteTrip(id);
+      S.trips = S.trips.filter((x) => x.id !== id);
+      S.confirm = null;
+      if (!S.trips.length) { const n = newTrip('رحلتي'); await db.saveTrip(n); S.trips.push(n); }
+      if (t.id === id) { await pickTrip(S.trips[0].id); return; }
+      break;
+    }
+    case 'delCur':
+      if (currencyUsed(t, b.dataset.c)) return toast('العملة مستعملة');
+      if (t.currencies.length <= 1) return toast('تبقى عملة واحدة على الأقل');
+      t.currencies = t.currencies.filter((c) => c !== b.dataset.c);
+      if (!t.currencies.includes(t.defaultCurrency)) t.defaultCurrency = t.currencies[0];
+      if (!t.currencies.includes(t.baseCurrency)) t.baseCurrency = t.currencies[0];
+      await save(); return;
+    case 'exportJson':
+      await saveFile(`رحلات-نسخة-${today()}.json`, JSON.stringify({ app: 'trip-expenses', version: 1, exportedAt: Date.now(), trips: S.trips }, null, 1), 'application/json');
+      return;
+    case 'importJson': $('#fileIn').click(); return;
+    case 'exportCsv': await saveFile(fileName('csv'), csvText(), 'text/csv'); return;
+    case 'importReplace': await doImport(true); return;
+    case 'importCopy': await doImport(false); return;
+    case 'importCancel': S.importData = null; break;
+    default: return;
+  }
+  render();
+});
+
+main.addEventListener('change', async (e) => {
+  const el = e.target;
+  const t = T();
+  if (el.id === 'fileIn' && el.files[0]) return onFile(el.files[0]);
+  switch (el.dataset.act) {
+    case 'defCur': t.defaultCurrency = el.value; t.last = {}; break;
+    case 'baseCur': t.baseCurrency = el.value; break;
+    case 'rate': {
+      const v = parseAmount(el.value);
+      if (v > 0) t.rates[el.dataset.c] = v; else delete t.rates[el.dataset.c];
+      break;
+    }
+    default: return;
+  }
+  await save();
+});
+
+main.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target.dataset.form;
+  const t = T();
+  if (f === 'addMember') {
+    const v = $('#newName').value.trim();
+    if (!v) return;
+    if (t.members.some((m) => m.name === v)) return toast('الاسم موجود');
+    t.members.push({ id: uid(), name: v });
+    await save();
+    $('#newName').focus();
+  } else if (f === 'addTrip') {
+    const v = $('#newTrip').value.trim();
+    if (!v) return;
+    const n = newTrip(v);
+    n.currencies = [...t.currencies];
+    n.defaultCurrency = t.defaultCurrency;
+    n.baseCurrency = t.baseCurrency;
+    await db.saveTrip(n);
+    S.trips.push(n);
+    await pickTrip(n.id);
+    toast('أُنشئت الرحلة');
+  } else if (f === 'addCur') {
+    const v = $('#newCur').value.trim();
+    if (!v || t.currencies.includes(v)) return;
+    t.currencies.push(v);
+    await save();
+  }
+});
+
+$('#nav').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  S.tab = b.dataset.tab;
+  S.open = S.confirm = S.edit = null;
+  render();
+  window.scrollTo(0, 0);
+  if (S.tab === 'more') showVersion();
+});
+
+$('#tripSel').addEventListener('change', (e) => pickTrip(e.target.value));
+
+async function pickTrip(id) {
+  S.trip = S.trips.find((x) => x.id === id);
+  S.open = S.confirm = S.edit = null;
+  await db.setMeta('current', id);
+  render();
+}
+
+// ---------- التشغيل والتحديث بدون إنترنت ----------
+async function showVersion() {
+  try {
+    const txt = await (await fetch('./sw.js')).text();
+    const m = txt.match(/VERSION\s*=\s*'([^']+)'/);
+    const el = $('#ver');
+    if (el && m) el.textContent = m[1];
+  } catch {}
+}
+
+function setupSW() {
+  if (!('serviceWorker' in navigator)) return;
+  let wantReload = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (wantReload) location.reload();
+  });
+  const offer = (worker) => {
+    const bar = $('#update');
+    bar.hidden = false;
+    $('button', bar).onclick = () => { wantReload = true; worker.postMessage('skipWaiting'); };
+  };
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w);
+      });
+    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+
+async function start() {
+  await db.init();
+  S.trips = (await db.allTrips()).map(normalizeTrip);
+  if (!S.trips.length) {
+    const n = newTrip('رحلة العائلة');
+    await db.saveTrip(n);
+    S.trips.push(n);
+  }
+  const curId = await db.getMeta('current');
+  S.trip = S.trips.find((x) => x.id === curId) || S.trips[0];
+  render();
+  setupSW();
+}
+
+start();

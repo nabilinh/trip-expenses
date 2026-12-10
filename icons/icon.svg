@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0d5c4b"/>
+  <!-- حقيبة سفر -->
+  <rect x="196" y="120" width="120" height="56" rx="22" fill="none" stroke="#e9f2ef" stroke-width="20"/>
+  <rect x="126" y="160" width="260" height="210" rx="34" fill="#e9f2ef"/>
+  <rect x="126" y="160" width="260" height="34" rx="17" fill="#cfe0da"/>
+  <rect x="186" y="160" width="20" height="210" fill="#b9d2ca"/>
+  <rect x="306" y="160" width="20" height="210" fill="#b9d2ca"/>
+  <!-- قطعة نقد -->
+  <circle cx="340" cy="345" r="74" fill="#c9961a"/>
+  <circle cx="340" cy="345" r="74" fill="none" stroke="#8f6a10" stroke-width="10"/>
+  <circle cx="340" cy="345" r="50" fill="none" stroke="#f3d27a" stroke-width="6"/>
+  <rect x="330" y="310" width="20" height="70" rx="6" fill="#8f6a10"/>
+</svg>
