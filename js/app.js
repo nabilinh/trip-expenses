@@ -56,7 +56,11 @@ const T = () => S.trip;
 const nameOf = (id) => (T().members.find((m) => m.id === id) || { name: '؟' }).name;
 const targetLabel = (op) => {
   if (op.mode === 'later') return 'لم يُقسَّم بعد';
-  if (op.custom) return Object.entries(op.custom).filter(([, v]) => v > 0).map(([id, v]) => `${nameOf(id)} ${money(toC(v))}`).join('، ');
+  if (op.custom || op.common) {
+    const parts = toC(op.common || 0) ? [`الكل ${money(toC(op.common))}`] : [];
+    for (const [id, v] of Object.entries(op.custom || {})) if (toC(v)) parts.push(`${nameOf(id)} ${money(toC(v))}`);
+    return parts.join('، ');
+  }
   return op.mode === 'all' ? 'الكل' : op.ids.map(nameOf).join('، ');
 };
 const allLabel = () => `الكل (${sharers(T()).map(nameOf).join('، ') || 'لا أحد'})`;
@@ -372,7 +376,7 @@ function openSheet(type, op = null, extra = {}) {
       <label class="field">الوصف<input id="fDesc" value="${esc(op?.desc)}" maxlength="80" placeholder="مثلاً: غداء، تاكسي، فندق"></label>
       <div class="field">التقسيم<div class="chips wrap" role="radiogroup">
         ${chips('split', [['eq', 'بالتساوي'], ['custom', 'مبالغ مختلفة'], ['later', 'لاحقاً']],
-          (v) => v === (op?.mode === 'later' ? 'later' : op?.custom ? 'custom' : 'eq'))}</div></div>
+          (v) => v === (op?.mode === 'later' ? 'later' : op?.custom || op?.common ? 'custom' : 'eq'))}</div></div>
       ${target()}
       <div id="customBox"></div>
       <div class="field">دُفع من<div class="chips wrap" role="radiogroup">
@@ -498,21 +502,23 @@ function submitSheet() {
         if (split === 'later') {
           Object.assign(data, { mode: 'later', ids: [] });
         } else {
-          const tg = readTarget();
-          if (!tg.ids.length) return err('اختر على من');
-          Object.assign(data, tg);
           if (split === 'custom') {
             const custom = {};
-            let sum = 0;
+            let sum = 0, common = 0;
             for (const inp of sheetEl.querySelectorAll('#customBox input[data-cid]')) {
               const v = inp.value.trim() ? parseAmount(inp.value) : 0;
-              if (!(v >= 0)) return err('مبلغ غير صحيح لـ ' + nameOf(inp.dataset.cid));
-              if (v > 0) { custom[inp.dataset.cid] = v; sum += toC(v); }
+              if (!(v >= 0)) return err('مبلغ غير صحيح: ' + (inp.dataset.cid === '__common' ? 'المشترك' : nameOf(inp.dataset.cid)));
+              if (!(v > 0)) continue;
+              sum += toC(v);
+              if (inp.dataset.cid === '__common') common = v; else custom[inp.dataset.cid] = v;
             }
             if (sum !== toC(amount)) return err(`مجموع المبالغ ${money(sum)} لا يساوي المبلغ ${money(toC(amount))}`);
-            data.custom = custom;
-            data.ids = Object.keys(custom);
-            data.mode = data.ids.length === 1 ? 'one' : 'group';
+            if (common && !sharers(t).length) return err('لا أحد ضمن «الكل»');
+            Object.assign(data, { mode: 'custom', custom, common, ids: Object.keys(custom) });
+          } else {
+            const tg = readTarget();
+            if (!tg.ids.length) return err('اختر على من');
+            Object.assign(data, tg, { common: 0 });
           }
         }
       } else if (type === 'receipt') {
@@ -651,13 +657,19 @@ function renderCustom() {
   const box = $('#customBox', sheetEl);
   if (!box) return;
   const [split] = pressedVals('split');
-  $('#targetBox', sheetEl).hidden = split === 'later';
+  $('#targetBox', sheetEl).hidden = split !== 'eq';
   if (split !== 'custom') { box.innerHTML = ''; return; }
   const old = {};
   box.querySelectorAll('input[data-cid]').forEach((i) => { old[i.dataset.cid] = i.value; });
-  const saved = (S.sheet.op && S.sheet.op.custom) || {};
-  const ids = readTarget().ids;
-  box.innerHTML = `<div class="field">مبلغ كل شخص${ids.map((id) => `
+  const op = S.sheet.op || {};
+  const saved = { ...(op.custom || {}), __common: op.common || '' };
+  const ids = T().members.map((m) => m.id);
+  const row = (id, label) => `
+    <label class="crow"><span>${label}</span>
+      <input data-cid="${esc(id)}" inputmode="decimal" autocomplete="off" placeholder="0"
+        value="${esc(old[id] ?? saved[id] ?? '')}"></label>`;
+  box.innerHTML = `<div class="field">مبلغ مشترك على ${esc(allLabel())}${row('__common', 'يُقسَم بالتساوي')}</div>
+    <div class="field">مبلغ خاص بكل شخص${ids.map((id) => `
     <label class="crow"><span>${esc(nameOf(id))}</span>
       <input data-cid="${esc(id)}" inputmode="decimal" autocomplete="off" placeholder="0"
         value="${esc(old[id] ?? saved[id] ?? '')}"></label>`).join('')}
