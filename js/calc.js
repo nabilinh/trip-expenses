@@ -20,6 +20,11 @@ export function split(cents, ids) {
 const emptyCash = () => ({ received: 0, spent: 0, exIn: 0, exOut: 0, trustIn: 0, trustOut: 0 });
 const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0, moved: 0 });
 
+// «الكل» = الأفراد المشاركون في المصاريف المشتركة فقط (shares !== false).
+// يُحسب في كل مرة، فتغيير المشاركين يُصحّح العمليات السابقة أيضاً.
+export const sharers = (trip) => trip.members.filter((m) => m.shares !== false).map((m) => m.id);
+export const idsOf = (trip, op) => (op.mode === 'all' ? sharers(trip) : op.ids || []);
+
 export function compute(trip) {
   const cash = {};   // cash[عملة]
   const mem = {};    // mem[فرد][عملة]
@@ -48,8 +53,9 @@ export function compute(trip) {
         // دفعه فرد من جيبه: لا يخرج من النقد في يدي، ويُحسب له كأنه أعطاني المبلغ
         C(op.currency).spent += op.paidBy ? 0 : a;
         if (op.paidBy) M(op.paidBy, op.currency).given += a;
-        const key = op.ids.length > 1 ? 'shared' : 'personal';
-        const sh = split(a, op.ids);
+        const ids = idsOf(trip, op);
+        const key = ids.length > 1 ? 'shared' : 'personal';
+        const sh = split(a, ids);
         for (const id in sh) M(id, op.currency)[key] += sh[id];
         break;
       }
@@ -57,7 +63,8 @@ export function compute(trip) {
         const f = toC(op.fromAmount), t = toC(op.toAmount);
         C(op.fromCurrency).exOut += f;
         C(op.toCurrency).exIn += t;
-        const sf = split(f, op.ids), st = split(t, op.ids);
+        const ids = idsOf(trip, op);
+        const sf = split(f, ids), st = split(t, ids);
         for (const id in sf) M(id, op.fromCurrency).exch -= sf[id];
         for (const id in st) M(id, op.toCurrency).exch += st[id];
         break;
@@ -127,7 +134,7 @@ export function settle(trip, res) {
 
 // هل للفرد أي عملية؟ (لمنع حذفه)
 export function memberUsed(trip, id) {
-  return trip.ops.some((o) => o.from === id || o.paidBy === id || (o.type === 'transfer' && o.to === id) || (o.ids && o.ids.includes(id)));
+  return trip.ops.some((o) => o.from === id || o.paidBy === id || (o.type === 'transfer' && o.to === id) || (o.ids && idsOf(trip, o).includes(id)));
 }
 
 export function currencyUsed(trip, c) {

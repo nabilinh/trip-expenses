@@ -1,6 +1,6 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
-import { compute, settle, memberUsed, currencyUsed, toC } from './calc.js';
+import { compute, settle, memberUsed, currencyUsed, toC, sharers } from './calc.js';
 import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile } from './util.js';
 import * as sync from './sync.js';
 
@@ -55,6 +55,7 @@ async function save() {
 const T = () => S.trip;
 const nameOf = (id) => (T().members.find((m) => m.id === id) || { name: '؟' }).name;
 const targetLabel = (op) => (op.mode === 'all' ? 'الكل' : op.ids.map(nameOf).join('، '));
+const allLabel = () => `الكل (${sharers(T()).map(nameOf).join('، ') || 'لا أحد'})`;
 const cur = (c) => `<span class="cur">${esc(c)}</span>`;
 
 function toast(msg) {
@@ -210,7 +211,9 @@ function viewPeople() {
         <button class="btn" data-act="cancel">إلغاء</button></li>`;
     }
     const used = memberUsed(t, m.id);
+    const sh = m.shares !== false;
     return `<li class="row"><span class="grow">${esc(m.name)}${used ? '<span class="sub">له عمليات</span>' : ''}</span>
+      <button class="chip" data-act="toggleShare" data-id="${esc(m.id)}" aria-pressed="${sh}">${sh ? 'ضمن «الكل»' : 'خارج «الكل»'}</button>
       <button class="btn sm" data-act="editMember" data-id="${esc(m.id)}">تعديل</button>
       ${used ? '' : `<button class="btn sm danger-o" data-act="askDelMember" data-id="${esc(m.id)}">حذف</button>`}</li>`;
   }).join('');
@@ -218,7 +221,7 @@ function viewPeople() {
     <form class="row" data-form="addMember"><input id="newName" class="grow" placeholder="الاسم" maxlength="40" autocomplete="off">
       <button class="btn primary">إضافة</button></form>
     <ul class="list">${items || '<li class="empty">لا أحد بعد.</li>'}</ul>
-    <p class="hint">لا يُحذف الاسم إن كانت له عمليات.</p>`;
+    <p class="hint">«ضمن الكل»: يدخل في تقسيم المصاريف المشتركة حين تختار «الكل». «خارج الكل»: لا يدفع من المشترك، ويبقى له حساب شخصي واستلامات. لا يُحذف الاسم إن كانت له عمليات.</p>`;
 }
 
 function viewMore() {
@@ -328,7 +331,7 @@ function openSheet(type, op = null, extra = {}) {
   const target = () => {
     const all = !op || op.mode === 'all';
     return `<div class="field">على من<div class="chips wrap">
-      <button type="button" class="chip" data-chip="all" aria-pressed="${all}">الكل</button>
+      <button type="button" class="chip" data-chip="all" aria-pressed="${all}">${esc(allLabel())}</button>
       ${chips('tg', people, (id) => !all && op.ids.includes(id), true)}</div></div>`;
   };
   let body = '';
@@ -415,7 +418,7 @@ function updateRateHint() {
 
 function readTarget() {
   const allOn = sheetEl.querySelector('[data-chip="all"]').getAttribute('aria-pressed') === 'true';
-  const ids = allOn ? T().members.map((m) => m.id) : pressedVals('tg');
+  const ids = allOn ? sharers(T()) : pressedVals('tg');
   return { mode: allOn ? 'all' : ids.length === 1 ? 'one' : 'group', ids };
 }
 
@@ -612,6 +615,11 @@ main.addEventListener('click', async (e) => {
       if (!v) return toast('اكتب الاسم');
       t.members.find((m) => m.id === id).name = v;
       S.edit = null; await save(); return;
+    }
+    case 'toggleShare': {
+      const m = t.members.find((x) => x.id === id);
+      m.shares = m.shares === false;
+      await save(); return;
     }
     case 'askDelMember': S.confirm = 'm:' + id; S.edit = null; break;
     case 'delMember':
