@@ -29,6 +29,7 @@ export function compute(trip) {
   const cash = {};   // cash[عملة]
   const mem = {};    // mem[فرد][عملة]
   const trusts = {}; // الأمانات: id → {op, delivered}
+  const paid = {};   // ما دفعه فرد من جيبه عن الآخرين: paid[الدافع][عملة][فرد]
   const C = (c) => (cash[c] ??= emptyCash());
   const M = (id, c) => ((mem[id] ??= {})[c] ??= emptyMem());
   for (const m of trip.members) mem[m.id] = {};
@@ -57,6 +58,10 @@ export function compute(trip) {
         const key = ids.length > 1 ? 'shared' : 'personal';
         const sh = split(a, ids);
         for (const id in sh) M(id, op.currency)[key] += sh[id];
+        if (op.paidBy) {
+          const P = ((paid[op.paidBy] ??= {})[op.currency] ??= {});
+          for (const id in sh) P[id] = (P[id] || 0) + sh[id];
+        }
         break;
       }
       case 'exchange': {
@@ -110,7 +115,7 @@ export function compute(trip) {
   const used = trip.currencies.filter((c) => cash[c]);
   for (const c in cash) if (!used.includes(c)) used.push(c);
 
-  return { cash, mem, trusts, used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer') };
+  return { cash, mem, trusts, paid, used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer') };
 }
 
 // التسوية: رصيد كل فرد بعملة واحدة حسب الأسعار المكتوبة. يرجع null إن نقص سعر.

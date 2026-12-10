@@ -128,7 +128,7 @@ function viewHome() {
 function membersTables(r) {
   const t = T();
   if (!t.members.length) return '';
-  return r.used.map((c) => {
+  return paidTables(r) + r.used.map((c) => {
     const rows = t.members.filter((m) => r.mem[m.id] && r.mem[m.id][c]);
     if (!rows.length) return '';
     const ex = r.hasExchange, tr = r.hasTransfer;
@@ -147,6 +147,25 @@ function membersTables(r) {
         <td class="num">${money(sum.total)}</td><td class="num">${money(sum.given)}</td>${ex ? `<td class="num">${money(sum.exch)}</td>` : ''}${tr ? `<td class="num">${money(sum.moved)}</td>` : ''}
         ${balanceCell(sum.balance)}</tr></tfoot></table></div>`;
   }).join('');
+}
+
+// ما دفعه فرد (مثل «المحل») من جيبه، موزّعاً على الأفراد — هو ما يُسجَّل سحباً لكل واحد
+function paidTables(r) {
+  const t = T();
+  let html = '';
+  for (const payer of t.members) {
+    const byCur = r.paid[payer.id];
+    if (!byCur) continue;
+    for (const c in byCur) {
+      const rows = t.members.filter((m) => byCur[c][m.id]);
+      const total = rows.reduce((s, m) => s + byCur[c][m.id], 0);
+      html += `<h2>ما دفعه ${esc(payer.name)} من جيبه ${cur(c)}</h2><div class="scroll"><table>
+        <thead><tr><th>عن</th><th>المبلغ</th></tr></thead>
+        <tbody>${rows.map((m) => `<tr><th>${esc(m.name)}</th><td class="num">${money(byCur[c][m.id])}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><th>المجموع</th><td class="num">${money(total)}</td></tr></tfoot></table></div>`;
+    }
+  }
+  return html;
 }
 
 function opLine(op, r) {
@@ -531,6 +550,12 @@ function summaryText() {
       const v = st[m.id];
       L.push(`• ${m.name}: ${v > 0 ? `له ${money(v)}` : v < 0 ? `عليه ${money(-v)}` : 'صفر'}`);
     }
+  }
+  for (const payer of t.members) {
+    const byCur = r.paid[payer.id];
+    if (!byCur) continue;
+    L.push('', `🏪 ما دفعه ${payer.name} من جيبه:`);
+    for (const c in byCur) for (const id in byCur[c]) L.push(`• عن ${nameOf(id)}: ${money(byCur[c][id])} ${c}`);
   }
   const pend = Object.values(r.trusts).filter((x) => x.remaining > 0);
   if (pend.length) {
