@@ -34,6 +34,9 @@ const LS = {
   saveTrips: (a) => localStorage.setItem('te.trips', JSON.stringify(a)),
 };
 let useLS = false;
+let onChange = () => {};
+// يُستدعى بعد كل حفظ أو حذف (للنسخ التلقائي إلى GitHub)
+export const setOnChange = (fn) => { onChange = fn; };
 
 export async function init() {
   try { await openDb(); } catch { useLS = true; }
@@ -50,14 +53,17 @@ export async function saveTrip(trip) {
   if (useLS) {
     const a = LS.trips().filter((t) => t.id !== trip.id);
     a.push(trip);
-    return LS.saveTrips(a);
+    LS.saveTrips(a);
+  } else {
+    await tx('trips', 'readwrite', (s) => s.put(trip));
   }
-  return tx('trips', 'readwrite', (s) => s.put(trip));
+  onChange();
 }
 
 export async function deleteTrip(id) {
-  if (useLS) return LS.saveTrips(LS.trips().filter((t) => t.id !== id));
-  return tx('trips', 'readwrite', (s) => s.delete(id));
+  if (useLS) LS.saveTrips(LS.trips().filter((t) => t.id !== id));
+  else await tx('trips', 'readwrite', (s) => s.delete(id));
+  onChange();
 }
 
 export async function getMeta(key) {

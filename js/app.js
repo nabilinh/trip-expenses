@@ -2,6 +2,7 @@
 import * as db from './store.js';
 import { compute, settle, memberUsed, currencyUsed, toC } from './calc.js';
 import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile } from './util.js';
+import * as sync from './sync.js';
 
 const DEFAULT_CURRENCIES = ['دج', 'ر.س', '€', '$', 'د.ت'];
 const TYPES = {
@@ -19,6 +20,7 @@ const S = {
   edit: null,     // ما يُعدَّل داخل الصفحة (اسم فرد/رحلة)
   sheet: null,    // النموذج المفتوح {type, op}
   importData: null,
+  sync: null,     // إعدادات النسخ إلى GitHub
 };
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -281,6 +283,19 @@ function viewMore() {
     ${t.members.length ? `<div class="scroll"><table><thead><tr><th>الاسم</th><th>الرصيد بكل عملة</th><th>المجموع ${esc(t.baseCurrency)}</th></tr></thead><tbody>${stRows}</tbody></table></div>` : ''}
     <p class="hint">اكتب سعر كل عملة عند التسليم. «+» له، «−» عليه.</p>
 
+    <h2>النسخ إلى GitHub</h2>
+    <p class="hint" id="syncStatus">${esc(syncStatusText())}</p>
+    <label class="field">المستودع الخاص<input id="syncRepo" dir="ltr" value="${esc(S.sync.repo)}" autocomplete="off" autocapitalize="off"></label>
+    <label class="field">المفتاح (token)<input id="syncToken" type="password" dir="ltr" autocomplete="off"
+      placeholder="${S.sync.token ? 'المفتاح محفوظ — اتركه فارغاً' : 'الصق المفتاح هنا'}"></label>
+    <div class="actions">
+      <button class="btn primary" data-act="syncSave">حفظ</button>
+      <button class="btn" data-act="syncNow" ${S.sync.token ? '' : 'disabled'}>رفع الآن</button>
+      <button class="btn" data-act="syncRestore" ${S.sync.token ? '' : 'disabled'}>استرجاع من GitHub</button>
+      ${S.sync.token ? '<button class="btn danger-o" data-act="syncOff">إيقاف النسخ</button>' : ''}
+    </div>
+    <p class="hint">بعد كل عملية تُرفع نسخة تلقائياً حين يتوفر الإنترنت. المستودع يجب أن يكون خاصاً (Private).</p>
+
     <h2>النسخ الاحتياطي</h2>
     <div class="actions">
       <button class="btn" data-act="exportJson">تصدير نسخة (JSON)</button>
@@ -289,7 +304,7 @@ function viewMore() {
     </div>${imp}
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
     <p class="hint">البيانات محفوظة في هذا الهاتف فقط. صدّر نسخة كل يوم أو يومين وأرسلها لنفسك.</p>
-    <p class="hint center">الإصدار <span id="ver">—</span></p>`;
+    <p class="hint center">الإصدار <span id="ver">${esc(S.version || '—')}</span></p>`;
 }
 
 // ---------- النماذج ----------
@@ -613,10 +628,30 @@ main.addEventListener('click', async (e) => {
       if (!t.currencies.includes(t.baseCurrency)) t.baseCurrency = t.currencies[0];
       await save(); return;
     case 'exportJson':
-      await saveFile(`رحلات-نسخة-${today()}.json`, JSON.stringify({ app: 'trip-expenses', version: 1, exportedAt: Date.now(), trips: S.trips }, null, 1), 'application/json');
+      await saveFile(`رحلات-نسخة-${today()}.json`, backupJson(), 'application/json');
       return;
     case 'importJson': $('#fileIn').click(); return;
     case 'exportCsv': await saveFile(fileName('csv'), csvText(), 'text/csv'); return;
+    case 'syncSave': {
+      const repo = $('#syncRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '');
+      const token = $('#syncToken').value.trim();
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('اكتب المستودع هكذا: الحساب/الاسم');
+      S.sync = { ...S.sync, repo, token: token || S.sync.token };
+      await sync.setCfg(S.sync);
+      render();
+      if (S.sync.token) { await db.setMeta('syncDirty', true); runSync(true); }
+      return;
+    }
+    case 'syncNow': await db.setMeta('syncDirty', true); runSync(true); return;
+    case 'syncOff':
+      S.sync = { ...S.sync, token: '' };
+      await sync.setCfg(S.sync);
+      toast('أُوقف النسخ'); break;
+    case 'syncRestore':
+      try {
+        await onFile(new Blob([await sync.download(S.sync)]));
+      } catch (err) { toast(err.message || 'تعذّر الاسترجاع'); }
+      return;
     case 'importReplace': await doImport(true); return;
     case 'importCopy': await doImport(false); return;
     case 'importCancel': S.importData = null; break;
@@ -696,6 +731,7 @@ async function showVersion() {
   try {
     const txt = await (await fetch('./sw.js')).text();
     const m = txt.match(/VERSION\s*=\s*'([^']+)'/);
+    if (m) S.version = m[1];
     const el = $('#ver');
     if (el && m) el.textContent = m[1];
   } catch {}
@@ -724,6 +760,52 @@ function setupSW() {
   }).catch(() => {});
 }
 
+// ---------- النسخ التلقائي إلى GitHub ----------
+const SY = { busy: false, timer: 0, last: null, err: '' };
+
+function backupJson() {
+  return JSON.stringify({ app: 'trip-expenses', version: 1, exportedAt: Date.now(), trips: S.trips }, null, 1);
+}
+
+function syncStatusText() {
+  if (!S.sync || !S.sync.token) return 'غير مفعّل.';
+  if (SY.busy) return 'جارٍ الرفع…';
+  if (SY.err) return 'لم يُرفع: ' + SY.err;
+  if (!navigator.onLine) return 'بلا إنترنت — سيُرفع حين يعود.';
+  return SY.last ? 'آخر رفع: ' + dateTime(SY.last) : 'لم يُرفع بعد.';
+}
+const showSyncStatus = () => { const el = $('#syncStatus'); if (el) el.textContent = syncStatusText(); };
+
+function scheduleSync() {
+  if (!S.sync || !S.sync.token) return;
+  db.setMeta('syncDirty', true);
+  clearTimeout(SY.timer);
+  SY.timer = setTimeout(() => runSync(), 4000);
+}
+
+async function runSync(manual = false) {
+  if (!S.sync || !S.sync.token || SY.busy) return;
+  if (!(await db.getMeta('syncDirty'))) return;
+  if (!navigator.onLine) { showSyncStatus(); if (manual) toast('لا يوجد إنترنت'); return; }
+  SY.busy = true; SY.err = ''; showSyncStatus();
+  try {
+    await sync.upload(S.sync, backupJson(), 'نسخة ' + dateTime(Date.now()));
+    SY.last = Date.now();
+    await db.setMeta('syncDirty', false);
+    await db.setMeta('syncLast', SY.last);
+    if (manual) toast('رُفعت النسخة');
+  } catch (err) {
+    SY.err = err.message || 'تعذّر الرفع';
+    if (manual) toast(SY.err);
+    clearTimeout(SY.timer);
+    SY.timer = setTimeout(() => runSync(), 60000);
+  }
+  SY.busy = false;
+  showSyncStatus();
+}
+
+window.addEventListener('online', () => runSync());
+
 async function start() {
   await db.init();
   S.trips = (await db.allTrips()).map(normalizeTrip);
@@ -734,8 +816,13 @@ async function start() {
   }
   const curId = await db.getMeta('current');
   S.trip = S.trips.find((x) => x.id === curId) || S.trips[0];
+  S.sync = await sync.getCfg();
+  SY.last = await db.getMeta('syncLast');
+  db.setOnChange(scheduleSync);
   render();
   setupSW();
+  runSync();
+  showVersion();
 }
 
 start();
