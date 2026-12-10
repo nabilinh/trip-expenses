@@ -9,6 +9,7 @@ const TYPES = {
   expense: 'مصروف',
   receipt: 'استلام',
   exchange: 'صرف عملة',
+  transfer: 'نقل بين حسابين',
   trust_in: 'أمانة مستلمة',
   trust_out: 'تسليم أمانة',
 };
@@ -105,6 +106,7 @@ function viewHome() {
     <button class="btn" data-act="new" data-type="receipt">＋ استلام</button>
     <button class="btn" data-act="new" data-type="exchange">صرف عملة</button>
     <button class="btn" data-act="new" data-type="trust_in">أمانة</button>
+    <button class="btn span2" data-act="new" data-type="transfer">نقل من حساب إلى حساب</button>
   </div>`;
 
   const pending = Object.values(r.trusts).filter((x) => x.remaining > 0);
@@ -128,20 +130,20 @@ function membersTables(r) {
   return r.used.map((c) => {
     const rows = t.members.filter((m) => r.mem[m.id] && r.mem[m.id][c]);
     if (!rows.length) return '';
-    const ex = r.hasExchange;
-    const sum = { shared: 0, personal: 0, total: 0, given: 0, exch: 0, balance: 0 };
+    const ex = r.hasExchange, tr = r.hasTransfer;
+    const sum = { shared: 0, personal: 0, total: 0, given: 0, exch: 0, moved: 0, balance: 0 };
     const body = rows.map((m) => {
       const x = r.mem[m.id][c];
       for (const k in sum) sum[k] += x[k];
       return `<tr><th>${esc(m.name)}</th><td class="num">${money(x.shared)}</td><td class="num">${money(x.personal)}</td>
         <td class="num">${money(x.total)}</td><td class="num">${money(x.given)}</td>
-        ${ex ? `<td class="num">${money(x.exch)}</td>` : ''}${balanceCell(x.balance)}</tr>`;
+        ${ex ? `<td class="num">${money(x.exch)}</td>` : ''}${tr ? `<td class="num">${money(x.moved)}</td>` : ''}${balanceCell(x.balance)}</tr>`;
     }).join('');
     return `<h2>حساب الأفراد ${cur(c)}</h2><div class="scroll"><table>
-      <thead><tr><th>الاسم</th><th>المشترك</th><th>الشخصي</th><th>المجموع</th><th>أعطاني</th>${ex ? '<th>صرف عملة</th>' : ''}<th>الرصيد</th></tr></thead>
+      <thead><tr><th>الاسم</th><th>المشترك</th><th>الشخصي</th><th>المجموع</th><th>أعطاني</th>${ex ? '<th>صرف عملة</th>' : ''}${tr ? '<th>نقل</th>' : ''}<th>الرصيد</th></tr></thead>
       <tbody>${body}</tbody>
       <tfoot><tr><th>المجموع</th><td class="num">${money(sum.shared)}</td><td class="num">${money(sum.personal)}</td>
-        <td class="num">${money(sum.total)}</td><td class="num">${money(sum.given)}</td>${ex ? `<td class="num">${money(sum.exch)}</td>` : ''}
+        <td class="num">${money(sum.total)}</td><td class="num">${money(sum.given)}</td>${ex ? `<td class="num">${money(sum.exch)}</td>` : ''}${tr ? `<td class="num">${money(sum.moved)}</td>` : ''}
         ${balanceCell(sum.balance)}</tr></tfoot></table></div>`;
   }).join('');
 }
@@ -153,6 +155,7 @@ function opLine(op, r) {
     case 'exchange': return {
       title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
       sub: `لـ ${esc(targetLabel(op))}${op.note ? ' · ' + esc(op.note) : ''}`, amt: '', cls: '', raw: true };
+    case 'transfer': return { title: `من ${nameOf(op.from)} إلى ${nameOf(op.to)}`, sub: op.note || '', amt: `${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_in': return { title: `أمانة من ${op.from || '—'} إلى ${op.to || '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_out': {
       const tr = r.trusts[op.trustId];
@@ -329,10 +332,10 @@ function openSheet(type, op = null, extra = {}) {
       ${chips('tg', people, (id) => !all && op.ids.includes(id), true)}</div></div>`;
   };
   let body = '';
-  const needMembers = ['expense', 'receipt', 'exchange'].includes(type) && !t.members.length;
+  const needMembers = (['expense', 'receipt', 'exchange'].includes(type) && !t.members.length) || (type === 'transfer' && t.members.length < 2);
 
   if (needMembers) {
-    body = `<div class="empty">أضف أفراد العائلة أولاً.</div>`;
+    body = `<div class="empty">${type === 'transfer' ? 'يلزم فردان على الأقل.' : 'أضف أفراد العائلة أولاً.'}</div>`;
   } else if (type === 'expense') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
       <label class="field">الوصف<input id="fDesc" value="${esc(op?.desc)}" maxlength="80" placeholder="مثلاً: غداء، تاكسي، فندق"></label>
@@ -347,6 +350,12 @@ function openSheet(type, op = null, extra = {}) {
       ${amt('fTo', op?.toAmount, 'وأخذتُ')}${curRow('cur2', to0)}
       <p class="hint" id="rateHint"></p>
       ${target()}
+      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+  } else if (type === 'transfer') {
+    body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
+      <div class="field">من حساب<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
+      <div class="field">إلى حساب<div class="chips wrap" role="radiogroup">${chips('to', people, (id) => op ? op.to === id : false)}</div></div>
+      <p class="hint">النقد في يدك لا يتغيّر؛ ينقص رصيد الأول ويزيد رصيد الثاني.</p>
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
   } else if (type === 'trust_in') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
@@ -444,6 +453,11 @@ function submitSheet() {
         const [from] = pressedVals('from');
         if (!from) return err('اختر ممّن استلمت');
         data = { amount, currency, from, note: val('fNote') };
+      } else if (type === 'transfer') {
+        const [from] = pressedVals('from'), [to] = pressedVals('to');
+        if (!from || !to) return err('اختر الحسابين');
+        if (from === to) return err('اختر شخصين مختلفين');
+        data = { amount, currency, from, to, note: val('fNote') };
       } else if (type === 'trust_in') {
         data = { amount, currency, from: val('fFrom'), to: val('fTo'), note: val('fNote') };
       }
@@ -501,7 +515,7 @@ function summaryText() {
     L.push(`*${m.name}*`);
     for (const [c, x] of cs) {
       const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
-      L.push(`  ${c}: مشترك ${money(x.shared)}، شخصي ${money(x.personal)}، أعطى ${money(x.given)}${x.exch ? `، صرف ${money(x.exch)}` : ''} ← ${bal}`);
+      L.push(`  ${c}: مشترك ${money(x.shared)}، شخصي ${money(x.personal)}، أعطى ${money(x.given)}${x.exch ? `، صرف ${money(x.exch)}` : ''}${x.moved ? `، نقل ${money(x.moved)}` : ''} ← ${bal}`);
     }
   }
   const st = settle(t, r);
@@ -531,6 +545,7 @@ function csvText() {
     if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, nameOf(o.from), '']);
     if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, o.fromCurrency, '', targetLabel(o), o.toAmount, o.toCurrency]);
     if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, o.from, o.to]);
+    if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, nameOf(o.from), nameOf(o.to)]);
     if (o.type === 'trust_out') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, tr ? tr.op.currency : o.currency, tr ? tr.op.from : '', tr ? tr.op.to : '']);
   }
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n');

@@ -18,7 +18,7 @@ export function split(cents, ids) {
 }
 
 const emptyCash = () => ({ received: 0, spent: 0, exIn: 0, exOut: 0, trustIn: 0, trustOut: 0 });
-const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0 });
+const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0, moved: 0 });
 
 export function compute(trip) {
   const cash = {};   // cash[عملة]
@@ -60,6 +60,12 @@ export function compute(trip) {
         for (const id in st) M(id, op.toCurrency).exch += st[id];
         break;
       }
+      case 'transfer': { // نقل مبلغ من حساب فرد إلى حساب فرد؛ النقد في يدي لا يتغيّر
+        const a = toC(op.amount);
+        M(op.from, op.currency).moved -= a;
+        M(op.to, op.currency).moved += a;
+        break;
+      }
       case 'trust_out': {
         const a = toC(op.amount);
         const tr = trusts[op.trustId];
@@ -81,7 +87,7 @@ export function compute(trip) {
     for (const c in mem[id]) {
       const x = mem[id][c];
       x.total = x.shared + x.personal;
-      x.balance = x.given + x.exch - x.total; // موجب = له، سالب = عليه
+      x.balance = x.given + x.exch + x.moved - x.total; // موجب = له، سالب = عليه
     }
   }
   for (const id in trusts) {
@@ -94,7 +100,7 @@ export function compute(trip) {
   const used = trip.currencies.filter((c) => cash[c]);
   for (const c in cash) if (!used.includes(c)) used.push(c);
 
-  return { cash, mem, trusts, used, hasExchange: trip.ops.some((o) => o.type === 'exchange') };
+  return { cash, mem, trusts, used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer') };
 }
 
 // التسوية: رصيد كل فرد بعملة واحدة حسب الأسعار المكتوبة. يرجع null إن نقص سعر.
@@ -118,7 +124,7 @@ export function settle(trip, res) {
 
 // هل للفرد أي عملية؟ (لمنع حذفه)
 export function memberUsed(trip, id) {
-  return trip.ops.some((o) => o.from === id || (o.ids && o.ids.includes(id)));
+  return trip.ops.some((o) => o.from === id || (o.type === 'transfer' && o.to === id) || (o.ids && o.ids.includes(id)));
 }
 
 export function currencyUsed(trip, c) {
