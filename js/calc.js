@@ -23,13 +23,25 @@ const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0, moved: 0 })
 // «الكل» = الأفراد المشاركون في المصاريف المشتركة فقط (shares !== false).
 // يُحسب في كل مرة، فتغيير المشاركين يُصحّح العمليات السابقة أيضاً.
 export const sharers = (trip) => trip.members.filter((m) => m.shares !== false).map((m) => m.id);
-export const idsOf = (trip, op) => (op.mode === 'all' ? sharers(trip) : op.ids || []);
+export const idsOf = (trip, op) => (op.mode === 'later' ? [] : op.mode === 'all' ? sharers(trip) : op.ids || []);
+
+// نصيب كل فرد من مصروف (بالقروش): «لاحقاً» = لا أحد بعد، «مبالغ مختلفة» = كما كُتبت، وإلا بالتساوي
+export function sharesOf(trip, op) {
+  if (op.mode === 'later') return {};
+  if (op.custom) {
+    const out = {};
+    for (const id in op.custom) if (toC(op.custom[id])) out[id] = toC(op.custom[id]);
+    return out;
+  }
+  return split(toC(op.amount), idsOf(trip, op));
+}
 
 export function compute(trip) {
   const cash = {};   // cash[عملة]
   const mem = {};    // mem[فرد][عملة]
   const trusts = {}; // الأمانات: id → {op, delivered}
   const paid = {};   // ما دفعه فرد من جيبه عن الآخرين: paid[الدافع][عملة][فرد]
+  const pending = []; // مصاريف لم تُقسَّم بعد
   const C = (c) => (cash[c] ??= emptyCash());
   const M = (id, c) => ((mem[id] ??= {})[c] ??= emptyMem());
   for (const m of trip.members) mem[m.id] = {};
@@ -54,9 +66,9 @@ export function compute(trip) {
         // دفعه فرد من جيبه: لا يخرج من النقد في يدي، ويُحسب له كأنه أعطاني المبلغ
         C(op.currency).spent += op.paidBy ? 0 : a;
         if (op.paidBy) M(op.paidBy, op.currency).given += a;
-        const ids = idsOf(trip, op);
-        const key = ids.length > 1 ? 'shared' : 'personal';
-        const sh = split(a, ids);
+        const sh = sharesOf(trip, op);
+        const key = Object.keys(sh).length > 1 ? 'shared' : 'personal';
+        if (op.mode === 'later') pending.push(op);
         for (const id in sh) M(id, op.currency)[key] += sh[id];
         if (op.paidBy) {
           const P = ((paid[op.paidBy] ??= {})[op.currency] ??= {});
@@ -115,7 +127,7 @@ export function compute(trip) {
   const used = trip.currencies.filter((c) => cash[c]);
   for (const c in cash) if (!used.includes(c)) used.push(c);
 
-  return { cash, mem, trusts, paid, used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer') };
+  return { cash, mem, trusts, paid, pending, used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer') };
 }
 
 // التسوية: رصيد كل فرد بعملة واحدة حسب الأسعار المكتوبة. يرجع null إن نقص سعر.
@@ -155,10 +167,10 @@ export function statement(trip, id) {
     if (op.type === 'receipt' && op.from === id) add(op.currency, op.at, 'أعطاني' + (op.note ? ' — ' + op.note : ''), 0, toC(op.amount));
     if (op.type === 'expense') {
       const a = toC(op.amount);
-      const ids = idsOf(trip, op);
-      const sh = split(a, ids);
+      const sh = sharesOf(trip, op);
+      const n = Object.keys(sh).length;
       const label = op.desc || 'مصروف';
-      if (sh[id]) add(op.currency, op.at, label + (ids.length > 1 ? ` (نصيبه من ${ids.length})` : ''), sh[id], 0);
+      if (sh[id]) add(op.currency, op.at, label + (op.custom ? ' (مبلغ مخصّص)' : n > 1 ? ` (نصيبه من ${n})` : ''), sh[id], 0);
       if (op.paidBy === id) add(op.currency, op.at, 'دفعه من جيبه: ' + label, 0, a);
     }
     if (op.type === 'exchange') {

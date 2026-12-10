@@ -54,7 +54,11 @@ async function save() {
 
 const T = () => S.trip;
 const nameOf = (id) => (T().members.find((m) => m.id === id) || { name: '؟' }).name;
-const targetLabel = (op) => (op.mode === 'all' ? 'الكل' : op.ids.map(nameOf).join('، '));
+const targetLabel = (op) => {
+  if (op.mode === 'later') return 'لم يُقسَّم بعد';
+  if (op.custom) return Object.entries(op.custom).filter(([, v]) => v > 0).map(([id, v]) => `${nameOf(id)} ${money(toC(v))}`).join('، ');
+  return op.mode === 'all' ? 'الكل' : op.ids.map(nameOf).join('، ');
+};
 const allLabel = () => `الكل (${sharers(T()).map(nameOf).join('، ') || 'لا أحد'})`;
 const cur = (c) => `<span class="cur">${esc(c)}</span>`;
 
@@ -117,11 +121,16 @@ function viewHome() {
       <div class="num">${money(x.remaining)} ${cur(x.op.currency)}</div>
       <button class="btn sm" data-act="deliver" data-id="${esc(x.op.id)}">تسليم</button></li>`).join('')}</ul>` : '';
 
+  const pendingSplit = r.pending.length ? `<h2>مصاريف لم تُقسَّم بعد</h2><ul class="list">${r.pending.map((op) => `
+    <li class="row"><div class="grow"><b>${esc(op.desc || 'مصروف')}</b><span class="sub">${dateTime(op.at)}</span></div>
+      <div class="num">${money(toC(op.amount))} ${cur(op.currency)}</div>
+      <button class="btn sm primary" data-act="editOp" data-id="${esc(op.id)}">تقسيم</button></li>`).join('')}</ul>` : '';
+
   const empty = !t.members.length
     ? `<div class="empty">ابدأ بإضافة أفراد العائلة.<button class="btn primary" data-act="tab" data-tab="people">إضافة الأفراد</button></div>`
     : '';
 
-  return `${cards}${actions}${empty}${trustsHtml}${membersTables(r)}
+  return `${cards}${actions}${empty}${pendingSplit}${trustsHtml}${membersTables(r)}
     ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
 }
 
@@ -348,8 +357,8 @@ function openSheet(type, op = null, extra = {}) {
   const curRow = (g, v) => `<div class="chips wrap" role="radiogroup">${chips(g, curs, (c) => c === v)}</div>`;
   const people = t.members.map((m) => [m.id, m.name]);
   const target = () => {
-    const all = !op || op.mode === 'all';
-    return `<div class="field">على من<div class="chips wrap">
+    const all = !op || op.mode === 'all' || op.mode === 'later';
+    return `<div class="field" id="targetBox">على من<div class="chips wrap">
       <button type="button" class="chip" data-chip="all" aria-pressed="${all}">${esc(allLabel())}</button>
       ${chips('tg', people, (id) => !all && op.ids.includes(id), true)}</div></div>`;
   };
@@ -361,7 +370,11 @@ function openSheet(type, op = null, extra = {}) {
   } else if (type === 'expense') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
       <label class="field">الوصف<input id="fDesc" value="${esc(op?.desc)}" maxlength="80" placeholder="مثلاً: غداء، تاكسي، فندق"></label>
+      <div class="field">التقسيم<div class="chips wrap" role="radiogroup">
+        ${chips('split', [['eq', 'بالتساوي'], ['custom', 'مبالغ مختلفة'], ['later', 'لاحقاً']],
+          (v) => v === (op?.mode === 'later' ? 'later' : op?.custom ? 'custom' : 'eq'))}</div></div>
       ${target()}
+      <div id="customBox"></div>
       <div class="field">دُفع من<div class="chips wrap" role="radiogroup">
         ${chips('paid', [['', 'نقود الرحلة'], ...people.map(([id, n]) => [id, 'جيب ' + n])], (id) => (op?.paidBy || '') === id)}</div></div>`;
   } else if (type === 'receipt') {
@@ -420,6 +433,7 @@ function openSheet(type, op = null, extra = {}) {
     if ((type === 'receipt' || type === 'transfer') && pick('from')) pick('from').setAttribute('aria-pressed', 'true');
   }
   updateRateHint();
+  renderCustom();
   const first = $('.amount', sheetEl);
   if (first && !op) setTimeout(() => first.focus(), 50);
 }
@@ -478,10 +492,29 @@ function submitSheet() {
       if (!currency) return err('اختر العملة');
       t.last[type] = currency;
       if (type === 'expense') {
-        const tg = readTarget();
-        if (!tg.ids.length) return err('اختر على من');
         const [paidBy] = pressedVals('paid');
-        data = { amount, currency, desc: val('fDesc'), ...tg, paidBy: paidBy || '' };
+        const [split] = pressedVals('split');
+        data = { amount, currency, desc: val('fDesc'), paidBy: paidBy || '', custom: null };
+        if (split === 'later') {
+          Object.assign(data, { mode: 'later', ids: [] });
+        } else {
+          const tg = readTarget();
+          if (!tg.ids.length) return err('اختر على من');
+          Object.assign(data, tg);
+          if (split === 'custom') {
+            const custom = {};
+            let sum = 0;
+            for (const inp of sheetEl.querySelectorAll('#customBox input[data-cid]')) {
+              const v = inp.value.trim() ? parseAmount(inp.value) : 0;
+              if (!(v >= 0)) return err('مبلغ غير صحيح لـ ' + nameOf(inp.dataset.cid));
+              if (v > 0) { custom[inp.dataset.cid] = v; sum += toC(v); }
+            }
+            if (sum !== toC(amount)) return err(`مجموع المبالغ ${money(sum)} لا يساوي المبلغ ${money(toC(amount))}`);
+            data.custom = custom;
+            data.ids = Object.keys(custom);
+            data.mode = data.ids.length === 1 ? 'one' : 'group';
+          }
+        }
       } else if (type === 'receipt') {
         const [from] = pressedVals('from');
         if (!from) return err('اختر ممّن استلمت');
@@ -520,6 +553,7 @@ sheetEl.addEventListener('click', (e) => {
       sheetEl.querySelectorAll(`[data-chip="${g}"]`).forEach((b) => b.setAttribute('aria-pressed', b === chip));
     }
     updateRateHint();
+    if (g === 'split' || g === 'tg' || g === 'all') renderCustom();
     return;
   }
   const b = e.target.closest('[data-act]');
@@ -610,7 +644,36 @@ function statementText(id) {
     openMemberMenu(el.dataset.member);
   });
 }
-sheetEl.addEventListener('input', updateRateHint);
+sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
+
+// «مبالغ مختلفة»: خانة مبلغ لكل شخص مختار، والقيم المكتوبة تبقى عند تغيير الأشخاص
+function renderCustom() {
+  const box = $('#customBox', sheetEl);
+  if (!box) return;
+  const [split] = pressedVals('split');
+  $('#targetBox', sheetEl).hidden = split === 'later';
+  if (split !== 'custom') { box.innerHTML = ''; return; }
+  const old = {};
+  box.querySelectorAll('input[data-cid]').forEach((i) => { old[i.dataset.cid] = i.value; });
+  const saved = (S.sheet.op && S.sheet.op.custom) || {};
+  const ids = readTarget().ids;
+  box.innerHTML = `<div class="field">مبلغ كل شخص${ids.map((id) => `
+    <label class="crow"><span>${esc(nameOf(id))}</span>
+      <input data-cid="${esc(id)}" inputmode="decimal" autocomplete="off" placeholder="0"
+        value="${esc(old[id] ?? saved[id] ?? '')}"></label>`).join('')}
+    <p class="hint" id="customHint"></p></div>`;
+  customHint();
+}
+
+function customHint() {
+  const h = $('#customHint', sheetEl);
+  if (!h) return;
+  let sum = 0;
+  sheetEl.querySelectorAll('#customBox input[data-cid]').forEach((i) => { const v = parseAmount(i.value); if (v > 0) sum += toC(v); });
+  const total = toC(parseAmount($('#fAmount', sheetEl).value) || 0);
+  const rest = total - sum;
+  h.textContent = `المجموع ${money(sum)} من ${money(total)}` + (rest ? ` — ${rest > 0 ? 'باقٍ' : 'زائد'} ${money(Math.abs(rest))}` : ' ✓');
+}
 sheetEl.addEventListener('submit', (e) => { e.preventDefault(); submitSheet(); });
 window.addEventListener('popstate', () => closeSheet(true));
 
@@ -647,6 +710,10 @@ function summaryText() {
     if (!byCur) continue;
     L.push('', `🏪 ما دفعه ${payer.name} من جيبه:`);
     for (const c in byCur) for (const id in byCur[c]) L.push(`• عن ${nameOf(id)}: ${money(byCur[c][id])} ${c}`);
+  }
+  if (r.pending.length) {
+    L.push('', '⏳ لم تُقسَّم بعد:');
+    for (const op of r.pending) L.push(`• ${op.desc || 'مصروف'}: ${money(toC(op.amount))} ${op.currency}`);
   }
   const pend = Object.values(r.trusts).filter((x) => x.remaining > 0);
   if (pend.length) {

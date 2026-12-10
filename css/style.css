@@ -91,6 +91,10 @@ th[data-member], span[data-member] { text-decoration: underline dotted var(--mut
 .menu .btn { min-height: 52px; font-size: 17px; }
 .stmt td { font-size: 13px; }
 .nowrap { white-space: nowrap; }
+.crow { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-weight: 400; }
+.crow span { flex: 1; }
+.crow input { width: 150px; flex: none; direction: ltr; text-align: right; }
+[hidden] { display: none !important; }
 
 /* الشرائح */
 .chips { display: flex; gap: 6px; padding: 2px 0; }
