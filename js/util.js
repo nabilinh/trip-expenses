@@ -1,5 +1,9 @@
 // أدوات صغيرة: تنسيق الأرقام والتاريخ، قراءة المبالغ، الحماية من HTML.
 
+// الرموز الرسمية (ISO) للعملات؛ ما ليس هنا يُعرض كما كُتب. القيمة المحفوظة لا تتغيّر.
+const CODES = { 'دج': 'DZD', 'ر.س': 'SAR', '€': 'EUR', '$': 'USD', 'د.ت': 'TND', 'د.إ': 'AED', 'ج.م': 'EGP', 'د.م': 'MAD', '£': 'GBP' };
+export const code = (c) => CODES[c] || c;
+
 const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
 // قروش → نص بأرقام لاتينية: 1,250.5

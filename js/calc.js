@@ -1,3 +1,4 @@
+import { code } from './util.js';
 // الحسابات فقط — بلا واجهة. كل المبالغ تُحسب بالقروش (أعداد صحيحة) لتفادي أخطاء الكسور.
 // كل عملة حسابها منفصل تماماً.
 
@@ -200,8 +201,8 @@ export function statement(trip, id) {
       const ids = idsOf(trip, op);
       const sf = split(toC(op.fromAmount), ids), st = split(toC(op.toAmount), ids);
       if (sf[id]) {
-        add(op.fromCurrency, op.at, `صرف إلى ${op.toCurrency}`, sf[id], 0);
-        add(op.toCurrency, op.at, `صرف من ${op.fromCurrency}`, 0, st[id]);
+        add(op.fromCurrency, op.at, `صرف إلى ${code(op.toCurrency)}`, sf[id], 0);
+        add(op.toCurrency, op.at, `صرف من ${code(op.fromCurrency)}`, 0, st[id]);
       }
     }
     if (op.type === 'transfer') {

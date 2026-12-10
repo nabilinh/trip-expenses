@@ -1,7 +1,7 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
 import { compute, settle, memberUsed, currencyUsed, toC, sharers, statement } from './calc.js';
-import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile } from './util.js';
+import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code } from './util.js';
 import * as sync from './sync.js';
 
 const DEFAULT_CURRENCIES = ['دج', 'ر.س', '€', '$', 'د.ت'];
@@ -64,7 +64,7 @@ const targetLabel = (op) => {
   return op.mode === 'all' ? 'الكل' : op.ids.map(nameOf).join('، ');
 };
 const allLabel = () => `الكل (${sharers(T()).map(nameOf).join('، ') || 'لا أحد'})`;
-const cur = (c) => `<span class="cur">${esc(c)}</span>`;
+const cur = (c) => `<span class="cur">${esc(code(c))}</span>`;
 
 function toast(msg) {
   const el = $('#toast');
@@ -282,18 +282,18 @@ function viewMore() {
   // العملات
   const curChips = t.currencies.map((c) => {
     const used = currencyUsed(t, c);
-    return `<span class="chip static">${esc(c)}${used ? '' : ` <button class="x" data-act="delCur" data-c="${esc(c)}" aria-label="حذف ${esc(c)}">✕</button>`}</span>`;
+    return `<span class="chip static">${cur(c)}${c !== code(c) ? ` <span class="sub">${esc(c)}</span>` : ''}${used ? '' : ` <button class="x" data-act="delCur" data-c="${esc(c)}" aria-label="حذف ${esc(c)}">✕</button>`}</span>`;
   }).join('');
-  const opt = (list, v) => list.map((c) => `<option ${c === v ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  const opt = (list, v) => list.map((c) => `<option value="${esc(c)}" ${c === v ? 'selected' : ''}>${esc(code(c))}</option>`).join('');
 
   // التسوية
   const others = r.used.filter((c) => c !== t.baseCurrency);
-  const rates = others.map((c) => `<label class="rate">1 ${esc(c)} =
-    <input inputmode="decimal" data-act="rate" data-c="${esc(c)}" value="${t.rates[c] ?? ''}" placeholder="السعر"> ${esc(t.baseCurrency)}</label>`).join('');
+  const rates = others.map((c) => `<label class="rate">1 ${cur(c)} =
+    <input inputmode="decimal" data-act="rate" data-c="${esc(c)}" value="${t.rates[c] ?? ''}" placeholder="السعر"> ${cur(t.baseCurrency)}</label>`).join('');
   const st = settle(t, r);
   const stRows = t.members.map((m) => {
     const parts = Object.entries(r.mem[m.id] || {}).filter(([, x]) => x.balance)
-      .map(([c, x]) => `${x.balance > 0 ? '+' : '−'}${money(Math.abs(x.balance))} ${esc(c)}`).join('<br>') || '0';
+      .map(([c, x]) => `${x.balance > 0 ? '+' : '−'}${money(Math.abs(x.balance))} ${cur(c)}`).join('<br>') || '0';
     const v = st[m.id];
     return `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th><td class="num">${parts}</td>${v == null ? '<td class="num muted">ينقص سعر</td>' : balanceCell(v)}</tr>`;
   }).join('');
@@ -318,7 +318,7 @@ function viewMore() {
     <label class="field">أحسب الحساب النهائي بـ
       <select data-act="baseCur">${opt(t.currencies, t.baseCurrency)}</select></label>
     ${rates ? `<div class="rates">${rates}</div>` : ''}
-    ${t.members.length ? `<div class="scroll"><table><thead><tr><th>الاسم</th><th>الرصيد بكل عملة</th><th>المجموع ${esc(t.baseCurrency)}</th></tr></thead><tbody>${stRows}</tbody></table></div>` : ''}
+    ${t.members.length ? `<div class="scroll"><table><thead><tr><th>الاسم</th><th>الرصيد بكل عملة</th><th>المجموع ${cur(t.baseCurrency)}</th></tr></thead><tbody>${stRows}</tbody></table></div>` : ''}
     <p class="hint">اكتب سعر كل عملة عند التسليم. «+» له، «−» عليه.</p>
 
     <h2>النسخ إلى GitHub</h2>
@@ -355,7 +355,7 @@ function openSheet(type, op = null, extra = {}) {
   const t = T();
   S.sheet = { type, op };
   const c0 = op ? (op.currency || op.fromCurrency) : (t.last[type] || t.defaultCurrency);
-  const curs = t.currencies.map((c) => [c, c]);
+  const curs = t.currencies.map((c) => [c, code(c)]);
   const amt = (id, v, label = 'المبلغ') => `<label class="field">${label}
     <input id="${id}" class="amount" inputmode="decimal" autocomplete="off" value="${v ?? ''}" placeholder="0"></label>`;
   const curRow = (g, v) => `<div class="chips wrap" role="radiogroup">${chips(g, curs, (c) => c === v)}</div>`;
@@ -411,8 +411,8 @@ function openSheet(type, op = null, extra = {}) {
     const max = tr.remaining + (op ? toC(op.amount) : 0);
     S.sheet.max = max;
     S.sheet.trustId = trustId;
-    body = `<p class="hint">أمانة من <b>${esc(tr.op.from || '—')}</b> إلى <b>${esc(tr.op.to || '—')}</b> — الباقي ${money(max)} ${esc(tr.op.currency)}</p>
-      ${amt('fAmount', op ? op.amount : max / 100, `المبلغ المسلَّم (${esc(tr.op.currency)})`)}
+    body = `<p class="hint">أمانة من <b>${esc(tr.op.from || '—')}</b> إلى <b>${esc(tr.op.to || '—')}</b> — الباقي ${money(max)} ${cur(tr.op.currency)}</p>
+      ${amt('fAmount', op ? op.amount : max / 100, `المبلغ المسلَّم (${esc(code(tr.op.currency))})`)}
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
   }
 
@@ -458,7 +458,7 @@ function updateRateHint() {
   if (!h) return;
   const f = parseAmount($('#fFrom', sheetEl).value), to = parseAmount($('#fTo', sheetEl).value);
   const [a] = pressedVals('cur'), [b] = pressedVals('cur2');
-  h.textContent = f > 0 && to > 0 ? `السعر: 1 ${a} = ${+(to / f).toFixed(4)} ${b}` : '';
+  h.textContent = f > 0 && to > 0 ? `السعر: 1 ${code(a)} = ${+(to / f).toFixed(4)} ${code(b)}` : '';
 }
 
 function readTarget() {
@@ -624,12 +624,12 @@ function statementText(id) {
   const L = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `حتى ${dateTime(Date.now())}`];
   for (const c in st) {
     let bal = 0;
-    L.push('', `*${c}*`);
+    L.push('', `*${code(c)}*`);
     for (const r of st[c]) {
       bal += r.credit - r.debit;
       L.push(`${dateTime(r.at).slice(5)} ${r.desc}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}`);
     }
-    L.push(`الرصيد: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'} ${c}`);
+    L.push(`الرصيد: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'} ${code(c)}`);
   }
   return L.join('\n');
 }
@@ -708,7 +708,7 @@ function summaryText() {
   L.push('💰 في يدي:');
   for (const c of r.used) {
     const x = r.cash[c];
-    L.push(`• ${money(x.total)} ${c}${x.trust ? ` (منها أمانات ${money(x.trust)})` : ''} — مستلم ${money(x.received)}، مصروف ${money(x.spent)}${x.exIn || x.exOut ? `، صرف عملة ${x.exIn - x.exOut >= 0 ? '+' : '−'}${money(Math.abs(x.exIn - x.exOut))}` : ''}`);
+    L.push(`• ${money(x.total)} ${code(c)}${x.trust ? ` (منها أمانات ${money(x.trust)})` : ''} — مستلم ${money(x.received)}، مصروف ${money(x.spent)}${x.exIn || x.exOut ? `، صرف عملة ${x.exIn - x.exOut >= 0 ? '+' : '−'}${money(Math.abs(x.exIn - x.exOut))}` : ''}`);
   }
   L.push('', '👥 حساب الأفراد:');
   for (const m of t.members) {
@@ -717,12 +717,12 @@ function summaryText() {
     L.push(`*${m.name}*`);
     for (const [c, x] of cs) {
       const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
-      L.push(`  ${c}: مشترك ${money(x.shared)}، شخصي ${money(x.personal)}، أعطى ${money(x.given)}${x.exch ? `، صرف ${money(x.exch)}` : ''}${x.moved ? `، نقل ${money(x.moved)}` : ''} ← ${bal}`);
+      L.push(`  ${code(c)}: مشترك ${money(x.shared)}، شخصي ${money(x.personal)}، أعطى ${money(x.given)}${x.exch ? `، صرف ${money(x.exch)}` : ''}${x.moved ? `، نقل ${money(x.moved)}` : ''} ← ${bal}`);
     }
   }
   const st = settle(t, r);
   if (r.used.some((c) => c !== t.baseCurrency) && t.members.every((m) => st[m.id] != null)) {
-    L.push('', `🧾 التسوية بـ ${t.baseCurrency}:`);
+    L.push('', `🧾 التسوية بـ ${code(t.baseCurrency)}:`);
     for (const m of t.members) {
       const v = st[m.id];
       L.push(`• ${m.name}: ${v > 0 ? `له ${money(v)}` : v < 0 ? `عليه ${money(-v)}` : 'صفر'}`);
@@ -732,16 +732,16 @@ function summaryText() {
     const byCur = r.paid[payer.id];
     if (!byCur) continue;
     L.push('', `🏪 ما دفعه ${payer.name} من جيبه:`);
-    for (const c in byCur) for (const id in byCur[c]) L.push(`• عن ${nameOf(id)}: ${money(byCur[c][id])} ${c}`);
+    for (const c in byCur) for (const id in byCur[c]) L.push(`• عن ${nameOf(id)}: ${money(byCur[c][id])} ${code(c)}`);
   }
   if (r.pending.length) {
     L.push('', '⏳ لم تُقسَّم بعد:');
-    for (const op of r.pending) L.push(`• ${op.desc || 'مصروف'}: ${money(toC(op.amount))} ${op.currency}`);
+    for (const op of r.pending) L.push(`• ${op.desc || 'مصروف'}: ${money(toC(op.amount))} ${code(op.currency)}`);
   }
   const pend = Object.values(r.trusts).filter((x) => x.remaining > 0);
   if (pend.length) {
     L.push('', '📦 أمانات لم تُسلَّم:');
-    for (const x of pend) L.push(`• من ${x.op.from || '—'} إلى ${x.op.to || '—'}: ${money(x.remaining)} ${x.op.currency}`);
+    for (const x of pend) L.push(`• من ${x.op.from || '—'} إلى ${x.op.to || '—'}: ${money(x.remaining)} ${code(x.op.currency)}`);
   }
   return L.join('\n');
 }
@@ -753,12 +753,12 @@ function csvText() {
   const rows = [['التاريخ', 'النوع', 'الوصف', 'المبلغ', 'العملة', 'من', 'على من / إلى', 'المبلغ المأخوذ', 'العملة المأخوذة']];
   for (const o of [...t.ops].sort((a, b) => a.at - b.at)) {
     const tr = o.trustId && r.trusts[o.trustId];
-    if (o.type === 'expense') rows.push([dateTime(o.at), TYPES[o.type], o.desc, o.amount, o.currency, o.paidBy ? 'جيب ' + nameOf(o.paidBy) : '', targetLabel(o)]);
-    if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, nameOf(o.from), '']);
-    if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, o.fromCurrency, '', targetLabel(o), o.toAmount, o.toCurrency]);
-    if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, o.from, o.to]);
-    if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, o.currency, nameOf(o.from), nameOf(o.to)]);
-    if (o.type === 'trust_out') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, tr ? tr.op.currency : o.currency, tr ? tr.op.from : '', tr ? tr.op.to : '']);
+    if (o.type === 'expense') rows.push([dateTime(o.at), TYPES[o.type], o.desc, o.amount, code(o.currency), o.paidBy ? 'جيب ' + nameOf(o.paidBy) : '', targetLabel(o)]);
+    if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, code(o.currency), nameOf(o.from), '']);
+    if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, code(o.fromCurrency), '', targetLabel(o), o.toAmount, code(o.toCurrency)]);
+    if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, code(o.currency), o.from, o.to]);
+    if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, code(o.currency), nameOf(o.from), nameOf(o.to)]);
+    if (o.type === 'trust_out') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, code(tr ? tr.op.currency : o.currency), tr ? tr.op.from : '', tr ? tr.op.to : '']);
   }
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n');
 }
