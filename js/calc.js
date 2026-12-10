@@ -145,3 +145,34 @@ export function memberUsed(trip, id) {
 export function currencyUsed(trip, c) {
   return trip.ops.some((o) => o.currency === c || o.fromCurrency === c || o.toCurrency === c);
 }
+
+// حركة حساب فرد: لكل عملة سطور {at, desc, debit (عليه), credit (له)} بنفس تقسيم compute
+export function statement(trip, id) {
+  const out = {};
+  const add = (c, at, desc, debit, credit) => (out[c] ??= []).push({ at, desc, debit, credit });
+  const name = (x) => (trip.members.find((m) => m.id === x) || { name: '؟' }).name;
+  for (const op of [...trip.ops].sort((a, b) => a.at - b.at)) {
+    if (op.type === 'receipt' && op.from === id) add(op.currency, op.at, 'أعطاني' + (op.note ? ' — ' + op.note : ''), 0, toC(op.amount));
+    if (op.type === 'expense') {
+      const a = toC(op.amount);
+      const ids = idsOf(trip, op);
+      const sh = split(a, ids);
+      const label = op.desc || 'مصروف';
+      if (sh[id]) add(op.currency, op.at, label + (ids.length > 1 ? ` (نصيبه من ${ids.length})` : ''), sh[id], 0);
+      if (op.paidBy === id) add(op.currency, op.at, 'دفعه من جيبه: ' + label, 0, a);
+    }
+    if (op.type === 'exchange') {
+      const ids = idsOf(trip, op);
+      const sf = split(toC(op.fromAmount), ids), st = split(toC(op.toAmount), ids);
+      if (sf[id]) {
+        add(op.fromCurrency, op.at, `صرف إلى ${op.toCurrency}`, sf[id], 0);
+        add(op.toCurrency, op.at, `صرف من ${op.fromCurrency}`, 0, st[id]);
+      }
+    }
+    if (op.type === 'transfer') {
+      if (op.from === id) add(op.currency, op.at, 'نقل إلى ' + name(op.to) + (op.note ? ' — ' + op.note : ''), toC(op.amount), 0);
+      if (op.to === id) add(op.currency, op.at, 'نقل من ' + name(op.from) + (op.note ? ' — ' + op.note : ''), 0, toC(op.amount));
+    }
+  }
+  return out;
+}

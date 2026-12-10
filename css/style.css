@@ -85,6 +85,12 @@ h2 { font-size: 17px; margin: 22px 0 8px; }
 .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
 .actions .btn { min-height: 52px; font-size: 17px; }
 .actions .span2 { grid-column: 1 / -1; }
+[data-member] { cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+th[data-member], span[data-member] { text-decoration: underline dotted var(--muted); text-underline-offset: 4px; }
+.menu { display: grid; gap: 8px; }
+.menu .btn { min-height: 52px; font-size: 17px; }
+.stmt td { font-size: 13px; }
+.nowrap { white-space: nowrap; }
 
 /* الشرائح */
 .chips { display: flex; gap: 6px; padding: 2px 0; }

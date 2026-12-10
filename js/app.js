@@ -1,6 +1,6 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
-import { compute, settle, memberUsed, currencyUsed, toC, sharers } from './calc.js';
+import { compute, settle, memberUsed, currencyUsed, toC, sharers, statement } from './calc.js';
 import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile } from './util.js';
 import * as sync from './sync.js';
 
@@ -136,7 +136,7 @@ function membersTables(r) {
     const body = rows.map((m) => {
       const x = r.mem[m.id][c];
       for (const k in sum) sum[k] += x[k];
-      return `<tr><th>${esc(m.name)}</th><td class="num">${money(x.shared)}</td><td class="num">${money(x.personal)}</td>
+      return `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th><td class="num">${money(x.shared)}</td><td class="num">${money(x.personal)}</td>
         <td class="num">${money(x.total)}</td><td class="num">${money(x.given)}</td>
         ${ex ? `<td class="num">${money(x.exch)}</td>` : ''}${tr ? `<td class="num">${money(x.moved)}</td>` : ''}${balanceCell(x.balance)}</tr>`;
     }).join('');
@@ -161,7 +161,7 @@ function paidTables(r) {
       const total = rows.reduce((s, m) => s + byCur[c][m.id], 0);
       html += `<h2>ما دفعه ${esc(payer.name)} من جيبه ${cur(c)}</h2><div class="scroll"><table>
         <thead><tr><th>عن</th><th>المبلغ</th></tr></thead>
-        <tbody>${rows.map((m) => `<tr><th>${esc(m.name)}</th><td class="num">${money(byCur[c][m.id])}</td></tr>`).join('')}</tbody>
+        <tbody>${rows.map((m) => `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th><td class="num">${money(byCur[c][m.id])}</td></tr>`).join('')}</tbody>
         <tfoot><tr><th>المجموع</th><td class="num">${money(total)}</td></tr></tfoot></table></div>`;
     }
   }
@@ -231,7 +231,7 @@ function viewPeople() {
     }
     const used = memberUsed(t, m.id);
     const sh = m.shares !== false;
-    return `<li class="row"><span class="grow">${esc(m.name)}${used ? '<span class="sub">له عمليات</span>' : ''}</span>
+    return `<li class="row"><span class="grow" data-member="${esc(m.id)}">${esc(m.name)}${used ? '<span class="sub">له عمليات</span>' : ''}</span>
       <button class="chip" data-act="toggleShare" data-id="${esc(m.id)}" aria-pressed="${sh}">${sh ? 'ضمن «الكل»' : 'خارج «الكل»'}</button>
       <button class="btn sm" data-act="editMember" data-id="${esc(m.id)}">تعديل</button>
       ${used ? '' : `<button class="btn sm danger-o" data-act="askDelMember" data-id="${esc(m.id)}">حذف</button>`}</li>`;
@@ -282,7 +282,7 @@ function viewMore() {
     const parts = Object.entries(r.mem[m.id] || {}).filter(([, x]) => x.balance)
       .map(([c, x]) => `${x.balance > 0 ? '+' : '−'}${money(Math.abs(x.balance))} ${esc(c)}`).join('<br>') || '0';
     const v = st[m.id];
-    return `<tr><th>${esc(m.name)}</th><td class="num">${parts}</td>${v == null ? '<td class="num muted">ينقص سعر</td>' : balanceCell(v)}</tr>`;
+    return `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th><td class="num">${parts}</td>${v == null ? '<td class="num muted">ينقص سعر</td>' : balanceCell(v)}</tr>`;
   }).join('');
 
   const imp = S.importData ? `<div class="confirm">الملف فيه ${S.importData.length} رحلة.
@@ -411,6 +411,14 @@ function openSheet(type, op = null, extra = {}) {
   sheetEl.hidden = false;
   document.body.classList.add('noscroll');
   if (!history.state || !history.state.sheet) history.pushState({ sheet: 1 }, '');
+  if (extra.member && !op) {
+    const pick = (g) => sheetEl.querySelector(`[data-chip="${g}"][data-v="${extra.member}"]`);
+    if (type === 'expense' && pick('tg')) {
+      sheetEl.querySelector('[data-chip="all"]').setAttribute('aria-pressed', 'false');
+      pick('tg').setAttribute('aria-pressed', 'true');
+    }
+    if ((type === 'receipt' || type === 'transfer') && pick('from')) pick('from').setAttribute('aria-pressed', 'true');
+  }
   updateRateHint();
   const first = $('.amount', sheetEl);
   if (first && !op) setTimeout(() => first.focus(), 50);
@@ -518,7 +526,90 @@ sheetEl.addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.act === 'closeSheet') closeSheet();
   if (b.dataset.act === 'goPeople') { closeSheet(); S.tab = 'people'; render(); }
+  const mid = b.dataset.id;
+  if (b.dataset.act === 'mStmt') openStatement(mid);
+  if (b.dataset.act === 'mMenu') openMemberMenu(mid);
+  if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
+  if (b.dataset.act === 'mCopy') copyText(statementText(mid)).then((ok) => toast(ok ? 'نُسخت الحركة' : 'تعذّر النسخ'));
+  if (b.dataset.act === 'mEdit') { closeSheet(); S.tab = 'people'; S.edit = 'm:' + mid; S.confirm = null; render(); $('#editName')?.focus(); }
 });
+
+// ---------- قائمة الفرد (ضغط مطوّل أو نقرة على الاسم) وحركة حسابه ----------
+function showPanel(html) {
+  S.sheet = { type: 'menu' };
+  sheetEl.innerHTML = `<div class="panel">${html}</div>`;
+  sheetEl.hidden = false;
+  document.body.classList.add('noscroll');
+  if (!history.state || !history.state.sheet) history.pushState({ sheet: 1 }, '');
+}
+
+function openMemberMenu(id) {
+  const name = esc(nameOf(id));
+  showPanel(`<h2>${name}</h2><div class="menu">
+    <button class="btn primary" data-act="mStmt" data-id="${esc(id)}">حركة الحساب</button>
+    <button class="btn" data-act="mNew" data-type="receipt" data-id="${esc(id)}">استلام من ${name}</button>
+    <button class="btn" data-act="mNew" data-type="expense" data-id="${esc(id)}">مصروف شخصي على ${name}</button>
+    <button class="btn" data-act="mNew" data-type="transfer" data-id="${esc(id)}">نقل من حساب ${name}</button>
+    <button class="btn" data-act="mEdit" data-id="${esc(id)}">تعديل الاسم</button>
+    <button class="btn" data-act="closeSheet">إغلاق</button></div>`);
+}
+
+function openStatement(id) {
+  const st = statement(T(), id);
+  const curs = Object.keys(st);
+  const body = curs.length ? curs.map((c) => {
+    let bal = 0;
+    const rows = st[c].map((r) => {
+      bal += r.credit - r.debit;
+      return `<tr><td class="nowrap">${dateTime(r.at).slice(5)}</td><td>${esc(r.desc)}</td>
+        <td class="num neg">${r.debit ? money(r.debit) : ''}</td><td class="num pos">${r.credit ? money(r.credit) : ''}</td>
+        <td class="num">${bal < 0 ? '−' : ''}${money(Math.abs(bal))}</td></tr>`;
+    }).join('');
+    return `<h2>${cur(c)}</h2><div class="scroll"><table class="stmt">
+      <thead><tr><th>التاريخ</th><th>البيان</th><th>عليه</th><th>له</th><th>الرصيد</th></tr></thead>
+      <tbody>${rows}</tbody><tfoot><tr><th colspan="4">الرصيد النهائي</th>${balanceCell(bal)}</tr></tfoot></table></div>`;
+  }).join('') : '<div class="empty">لا توجد حركة بعد.</div>';
+  showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2>${body}
+    <div class="bar"><button class="btn primary" data-act="mCopy" data-id="${esc(id)}">نسخ الحركة (واتساب)</button>
+    <button class="btn" data-act="mMenu" data-id="${esc(id)}">رجوع</button></div>`);
+}
+
+function statementText(id) {
+  const st = statement(T(), id);
+  const L = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `حتى ${dateTime(Date.now())}`];
+  for (const c in st) {
+    let bal = 0;
+    L.push('', `*${c}*`);
+    for (const r of st[c]) {
+      bal += r.credit - r.debit;
+      L.push(`${dateTime(r.at).slice(5)} ${r.desc}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}`);
+    }
+    L.push(`الرصيد: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'} ${c}`);
+  }
+  return L.join('\n');
+}
+
+// الضغط المطوّل (ونقرة عادية) على اسم فرد في أي جدول أو قائمة
+{
+  let timer = 0, fired = false;
+  main.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('[data-member]');
+    if (!el) return;
+    fired = false;
+    timer = setTimeout(() => { fired = true; openMemberMenu(el.dataset.member); }, 450);
+  });
+  const cancel = () => clearTimeout(timer);
+  main.addEventListener('pointerup', cancel);
+  main.addEventListener('pointercancel', cancel);
+  main.addEventListener('pointerleave', cancel);
+  main.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-member]')) e.preventDefault(); });
+  main.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-member]');
+    if (!el || fired) return;
+    clearTimeout(timer);
+    openMemberMenu(el.dataset.member);
+  });
+}
 sheetEl.addEventListener('input', updateRateHint);
 sheetEl.addEventListener('submit', (e) => { e.preventDefault(); submitSheet(); });
 window.addEventListener('popstate', () => closeSheet(true));
