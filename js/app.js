@@ -14,6 +14,7 @@ const TYPES = {
   payout: 'دفع لفرد',
   adv_return: 'إرجاع عُهدة',
   count: 'جرد النقد',
+  settle: 'تسوية',
   trust_in: 'أمانة مستلمة',
   trust_out: 'تسليم أمانة',
 };
@@ -366,7 +367,9 @@ function paidTables(r) {
     for (const c in byCur) {
       const rows = t.members.filter((m) => byCur[c][m.id]);
       const total = rows.reduce((s, m) => s + byCur[c][m.id], 0);
-      html += `<h2>ما دفعه ${esc(payer.name)} من جيبه ${cur(c)}</h2><div class="scroll"><table>
+      const others = rows.filter((m) => m.id !== payer.id && byCur[c][m.id] > 0);
+      html += `<div class="memhead"><h2>ما دفعه ${esc(payer.name)} من جيبه ${cur(c)}</h2>
+        ${others.length ? `<button class="btn sm" data-act="askSettle" data-id="${esc(payer.id)}" data-c="${esc(c)}">تسوية</button>` : ''}</div><div class="scroll"><table>
         <thead><tr><th>عن</th><th>المبلغ</th></tr></thead>
         <tbody>${rows.map((m) => `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th><td class="num">${money(byCur[c][m.id])}</td></tr>`).join('')}</tbody>
         <tfoot><tr><th>المجموع</th><td class="num">${money(total)}</td></tr></tfoot></table></div>`;
@@ -375,8 +378,29 @@ function paidTables(r) {
   return html;
 }
 
+// تسوية مع من دفع من جيبه: كل ما عليه الأفراد له بهذه العملة يُعدّ مسدَّداً (سُجّل في المحل)
+function openSettle(payerId, c) {
+  const r = compute(T());
+  const by = (r.paid[payerId] || {})[c] || {};
+  const rows = T().members.filter((m) => m.id !== payerId && by[m.id] > 0);
+  if (!rows.length) return;
+  const total = rows.reduce((s, m) => s + by[m.id], 0);
+  showPanel(`<h2>تسوية مع ${esc(nameOf(payerId))} ${cur(c)}</h2>
+    <ul class="list">${rows.map((m) => `<li class="row"><span class="grow">${esc(m.name)}</span><b class="num">${money(by[m.id])}</b></li>`).join('')}
+      <li class="row"><span class="grow"><b>المجموع</b></span><b class="num">${money(total)}</b></li></ul>
+    <label class="field">ملاحظة<input id="stNote" value="سُجّل في كروستور" maxlength="80"></label>
+    <p class="hint">يُعدّ نصيب كل فرد مسدَّداً لـ ${esc(nameOf(payerId))}: يُنقل من حسابه إلى حساب الفرد، ويخرج من هذا الجدول. «في يدي» لا يتغيّر.</p>
+    <div class="menu"><button class="btn primary" data-act="doSettle" data-id="${esc(payerId)}" data-c="${esc(c)}">تأكيد التسوية</button>
+      <button class="btn" data-act="closeSheet">إلغاء</button></div>`);
+}
+
 function opLine(op, r) {
   switch (op.type) {
+    case 'settle': {
+      const v = Object.values(op.parts || {}).reduce((s, x) => s + toC(x), 0);
+      return { title: `تسوية مع ${nameOf(op.payer)}`, sub: [Object.entries(op.parts || {}).map(([id, x]) => `${nameOf(id)} ${money(toC(x))}`).join('، '), op.note].filter(Boolean).join(' · '),
+        amt: `${money(v)} ${cur(op.currency)}`, cls: 'muted' };
+    }
     case 'expense': return { title: op.desc || op.cat || 'مصروف', sub: `${op.cat && op.desc ? op.cat + ' · ' : ''}على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}${op.fromAdv ? ` · من عُهدة ${nameOf(op.fromAdv)}` : ''}`, amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
     case 'receipt': return { title: `من ${nameOf(op.from)}`, sub: op.note || 'استلام', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'exchange': return {
@@ -398,6 +422,19 @@ function opLine(op, r) {
     }
   }
   return { title: '?', sub: '', amt: '' };
+}
+
+async function doSettle(payerId, c) {
+  const t = T();
+  const r = compute(t);
+  const by = (r.paid[payerId] || {})[c] || {};
+  const parts = {};
+  for (const m of t.members) if (m.id !== payerId && by[m.id] > 0) parts[m.id] = by[m.id] / 100;
+  if (!Object.keys(parts).length) return closeSheet();
+  t.ops.push({ id: uid(), type: 'settle', at: Date.now(), payer: payerId, currency: c, parts, self: by[payerId] > 0 ? by[payerId] / 100 : 0, note: ($('#stNote')?.value || '').trim() });
+  closeSheet();
+  await save();
+  toast('تمت التسوية');
 }
 
 // ---------- البحث والتصفية ----------
@@ -486,7 +523,7 @@ function opsListHtml() {
     } else if (isOpen) {
       const tr = r.trusts[op.id];
       extra = `<div class="opacts">
-        ${op.type === 'count' ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
+        ${op.type === 'count' || op.type === 'settle' ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
         ${tr && tr.remaining > 0 ? `<button class="btn" data-act="deliver" data-id="${esc(op.id)}">تسليم</button>` : ''}
         ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn" data-act="countFix" data-id="${esc(op.id)}">سجّل الفرق مصروفاً</button>` : ''}
         <button class="btn danger-o" data-act="askDel" data-id="${esc(op.id)}">حذف</button></div>`;
@@ -916,6 +953,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'goPeople') { closeSheet(); S.tab = 'people'; render(); }
   const mid = b.dataset.id;
   if (b.dataset.act === 'mStmt') openStatement(mid);
+  if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
   if (b.dataset.act === 'mCopy') copyText(statementText(mid)).then((ok) => toast(ok ? 'نُسخت الحركة' : 'تعذّر النسخ'));
@@ -1204,6 +1242,7 @@ function csvText() {
     if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), o.from, o.to]);
     if (o.type === 'payout') rows.push([dateTime(o.at), TYPES[o.type] + (o.purpose === 'advance' ? ' (عُهدة)' : ''), o.note, o.amount, isoCode(o.currency), '', nameOf(o.to)]);
     if (o.type === 'adv_return') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), '']);
+    if (o.type === 'settle') for (const [id, v] of Object.entries(o.parts || {})) rows.push([dateTime(o.at), TYPES[o.type], o.note, v, isoCode(o.currency), nameOf(o.payer), nameOf(id)]);
     if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), nameOf(o.to)]);
     if (o.type === 'trust_out') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(tr ? tr.op.currency : o.currency), tr ? tr.op.from : '', tr ? tr.op.to : '']);
   }
@@ -1250,6 +1289,7 @@ main.addEventListener('click', async (e) => {
     case 'new': openSheet(b.dataset.type); return;
     case 'deliver': openSheet('trust_out', null, { trustId: id }); return;
     case 'count': openCount(); return;
+    case 'askSettle': openSettle(id, b.dataset.c); return;
     case 'countFix': {
       const o = t.ops.find((x) => x.id === id);
       openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' });

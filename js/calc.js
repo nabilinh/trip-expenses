@@ -152,6 +152,18 @@ export function compute(trip) {
         for (const id in st) M(id, op.toCurrency).exch += st[id];
         break;
       }
+      case 'settle': { // تسوية مع من دفع من جيبه (المحل): كل نصيب يُنقل من حسابه إلى حساب الفرد، ويُطرح من «ما دفعه من جيبه»
+        C(op.currency);
+        const P = ((paid[op.payer] ??= {})[op.currency] ??= {});
+        for (const id in op.parts || {}) {
+          const a = toC(op.parts[id]);
+          M(op.payer, op.currency).moved -= a;
+          M(id, op.currency).moved += a;
+          P[id] = (P[id] || 0) - a;
+        }
+        if (op.self) P[op.payer] = (P[op.payer] || 0) - toC(op.self);
+        break;
+      }
       case 'transfer': { // نقل مبلغ من حساب فرد إلى حساب فرد؛ النقد في يدي لا يتغيّر
         const a = toC(op.amount);
         C(op.currency);
@@ -196,7 +208,14 @@ export function compute(trip) {
   // مجموع العُهَد الباقية عند الأفراد لكل عملة
   for (const id in adv) for (const c in adv[id]) { C(c).advHeld = (C(c).advHeld || 0) + adv[id][c]; }
 
-  return { cash, mem, trusts, paid, pending, adv, hasTaken: trip.ops.some((o) => o.type === 'payout' && o.purpose !== 'advance'), used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer') };
+  for (const p in paid) {
+    for (const c in paid[p]) {
+      for (const id in paid[p][c]) if (!paid[p][c][id]) delete paid[p][c][id];
+      if (!Object.keys(paid[p][c]).length) delete paid[p][c];
+    }
+    if (!Object.keys(paid[p]).length) delete paid[p];
+  }
+  return { cash, mem, trusts, paid, pending, adv, hasTaken: trip.ops.some((o) => o.type === 'payout' && o.purpose !== 'advance'), used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer' || o.type === 'settle') };
 }
 
 // التسوية: رصيد كل فرد بعملة واحدة حسب الأسعار المكتوبة. يرجع null إن نقص سعر.
@@ -221,6 +240,7 @@ export function settle(trip, res) {
 // هل للفرد أي عملية؟ (لمنع حذفه)
 // هل للفرد علاقة بهذه العملية (دافع، مستلم، مستفيد، صاحب عُهدة...)
 export function opInvolves(trip, o, id) {
+  if (o.type === 'settle') return o.payer === id || !!(o.parts || {})[id];
   return o.from === id || o.paidBy === id || o.fromAdv === id || (o.type === 'payout' && o.to === id) || (o.type === 'transfer' && o.to === id) || ((o.ids || o.mode) && idsOf(trip, o).includes(id));
 }
 
@@ -263,6 +283,11 @@ export function statement(trip, id) {
       }
     }
     if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) add(op.currency, op.at, ...pick(op.note, 'أخذ', ''), toC(op.amount), 0);
+    if (op.type === 'settle') {
+      const pn = name(op.payer);
+      if (op.payer === id) for (const [mid, v] of Object.entries(op.parts || {})) add(op.currency, op.at, ...pick(op.note, `تسوية مع ${name(mid)}`, ''), toC(v), 0);
+      else if ((op.parts || {})[id]) add(op.currency, op.at, ...pick(op.note, `تسوية ما دفعه ${pn} عنه`, ''), 0, toC(op.parts[id]));
+    }
     if (op.type === 'transfer') {
       if (op.from === id) add(op.currency, op.at, ...pick(op.note, 'نقل إلى ' + name(op.to), ''), toC(op.amount), 0);
       if (op.to === id) add(op.currency, op.at, ...pick(op.note, 'نقل من ' + name(op.from), ''), 0, toC(op.amount));
