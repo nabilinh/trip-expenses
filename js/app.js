@@ -41,7 +41,7 @@ function newTrip(name) {
   return {
     id: uid(), name, createdAt: Date.now(),
     currencies: [...DEFAULT_CURRENCIES], defaultCurrency: 'دج',
-    baseCurrency: 'ر.س', rates: {}, members: [], ops: [], last: {}, deleted: [], cats: [...DEFAULT_CATS],
+    acct: 'دج', baseCurrency: 'ر.س', rates: {}, members: [], ops: [], last: {}, deleted: [], cats: [...DEFAULT_CATS],
   };
 }
 
@@ -53,6 +53,7 @@ function normalizeTrip(t) {
     currencies: Array.isArray(t.currencies) && t.currencies.length ? t.currencies : [...DEFAULT_CURRENCIES],
     rates: t.rates || {}, last: t.last || {},
     cats: Array.isArray(t.cats) ? t.cats : [...DEFAULT_CATS],
+    acct: t.acct || t.defaultCurrency || 'دج',
     deleted: Array.isArray(t.deleted) ? t.deleted : [], // سجل المحذوفات [{id, at, ops?, member?}]
   };
 }
@@ -227,6 +228,7 @@ function viewHome() {
         ${x.paidOut ? `<div><dt>أُعطي للأفراد</dt><dd>${money(x.paidOut)}</dd></div>` : ''}
         ${x.trust ? `<div><dt>منها أمانات</dt><dd>${money(x.trust)}</dd></div>` : ''}
         ${x.advHeld ? `<div><dt>وعند الأفراد عُهَد</dt><dd>${money(x.advHeld)}</dd></div>` : ''}
+        ${x.potValue ? `<div><dt>بسعر الشراء</dt><dd>≈ ${money(x.potValue)} ${esc(isoCode(r.pot.acct))}</dd></div>` : ''}
         ${lastCount(c)}
       </dl>
     </section>`;
@@ -407,7 +409,7 @@ function opLine(op, r) {
     case 'receipt': return { title: `من ${nameOf(op.from)}`, sub: op.note || 'استلام', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'exchange': return {
       title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
-      sub: `لـ ${esc(targetLabel(op))}${op.note ? ' · ' + esc(op.note) : ''}`, amt: '', cls: '', raw: true };
+      sub: `${r.pot && r.pot.pot.has(op.id) ? 'خزنة الرحلة' : 'لـ ' + esc(targetLabel(op))}${op.note ? ' · ' + esc(op.note) : ''}`, amt: '', cls: '', raw: true };
     case 'payout': return { title: op.purpose === 'advance' ? `عُهدة لـ ${nameOf(op.to)}` : `دفع لـ ${nameOf(op.to)}`,
       sub: (op.purpose === 'advance' ? 'يصرفها على الرحلة' : 'من رصيده') + (op.note ? ' · ' + op.note : ''), amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
     case 'count': {
@@ -648,6 +650,8 @@ function viewMore() {
       <button class="btn">إضافة</button></form>
     <label class="field">العملة الافتراضية للتسجيل
       <select data-act="defCur">${opt(t.currencies, t.defaultCurrency)}</select></label>
+    <label class="field">عملة حساب الأفراد (العملات المشتراة بها من خزنة الرحلة تُحسب عليهم بها)
+      <select data-act="acctCur">${opt(t.currencies, t.acct || t.defaultCurrency)}</select></label>
 
     ${shown() ? `<h2>التسوية في نهاية الرحلة</h2>
     <label class="field">أحسب الحساب النهائي بـ
@@ -736,6 +740,7 @@ function openSheet(type, op = null, extra = {}) {
     body = `${amt('fFrom', op?.fromAmount, 'دفعتُ')}${curRow('cur', c0)}
       ${amt('fTo', op?.toAmount, 'وأخذتُ')}${curRow('cur2', to0)}
       <p class="hint" id="rateHint"></p>
+      <p class="hint">«الكل» من ${esc(isoCode(t.acct || t.defaultCurrency))}: يبقى المال في خزنة الرحلة ولا يمسّ أرصدة الأفراد، وما يُصرف منه يُحسب عليهم بـ ${esc(isoCode(t.acct || t.defaultCurrency))} بسعر الشراء.</p>
       <div class="field">التقسيم<div class="chips wrap" role="radiogroup">
         ${chips('exsplit', [['eq', 'بالتساوي'], ['custom', 'مبالغ مختلفة']], (v) => v === (op?.exCustom ? 'custom' : 'eq'))}</div></div>
       ${target()}
@@ -1458,6 +1463,7 @@ main.addEventListener('change', async (e) => {
   if (el.id === 'fileIn' && el.files[0]) return onFile(el.files[0]);
   switch (el.dataset.act) {
     case 'defCur': t.defaultCurrency = el.value; t.last = {}; break;
+    case 'acctCur': t.acct = el.value; break;
     case 'baseCur': t.baseCurrency = el.value; break;
     case 'rate': {
       const v = parseAmount(el.value);

@@ -88,7 +88,34 @@ export function sharesOf(trip, op) {
   return out;
 }
 
+// خزنة الرحلة: «صرف عملة» على «الكل» من عملة الحساب (أو من عملة اشتُريت بها) لا يمسّ أرصدة الأفراد.
+// تُحفظ كلفة كل عملة مشتراة بعملة الحساب (متوسط سعر الشراء)، وما يُصرف منها من نقد الرحلة
+// يُحسب على الأفراد بعملة الحساب بهذا السعر. صرف آخر (لشخص، مبالغ مختلفة، أو من عملة غير مشتراة) كما كان.
+export const acctOf = (trip) => trip.acct || trip.defaultCurrency;
+export function potInfo(trip) {
+  const acct = acctOf(trip);
+  const cost = {}, units = {}, rate = {};
+  const pot = new Set();
+  for (const op of [...trip.ops].filter((o) => o.type === 'exchange').sort((a, b) => a.at - b.at)) {
+    if (op.mode !== 'all' || op.exCustom) continue;
+    const F = op.fromCurrency, T = op.toCurrency;
+    const f = toC(op.fromAmount), t = toC(op.toAmount);
+    if (!f || !t) continue;
+    if (F !== acct && !rate[F]) continue; // من عملة غير مشتراة: كما كان (على الأفراد)
+    pot.add(op.id);
+    if (T === acct) continue; // رجوع إلى عملة الحساب: تحويل داخل الخزنة فقط
+    const c = F === acct ? f : f * rate[F];
+    cost[T] = (cost[T] || 0) + c;
+    units[T] = (units[T] || 0) + t;
+    rate[T] = cost[T] / units[T];
+  }
+  return { acct, rate, pot };
+}
+
 export function compute(trip) {
+  const PI = potInfo(trip);
+  // نصيب من مال الخزنة بعملة مشتراة ⇐ بعملة الحساب بسعر الشراء
+  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100] : [c, cents];
   const cash = {};   // cash[عملة]
   const mem = {};    // mem[فرد][عملة]
   const trusts = {}; // الأمانات: id → {op, delivered}
@@ -112,7 +139,7 @@ export function compute(trip) {
       case 'payout': { // دفع لفرد: لمصاريفه (من رصيده) أو عُهدة يصرفها على الرحلة
         const a = toC(op.amount);
         if (op.purpose === 'advance') { C(op.currency).advOut += a; A(op.to, op.currency)[op.currency] += a; }
-        else { C(op.currency).paidOut += a; M(op.to, op.currency).taken += a; }
+        else { C(op.currency).paidOut += a; const [mc, mv] = conv(op.currency, a); M(op.to, mc).taken += mv; }
         break;
       }
       case 'adv_return': { // إرجاع ما بقي من العُهدة
@@ -136,7 +163,10 @@ export function compute(trip) {
         if (op.paidBy) M(op.paidBy, op.currency).given += a;
         const sh = sharesOf(trip, op);
         if (op.mode === 'later') pending.push(op);
-        for (const p of partsOf(trip, op)) M(p.id, op.currency)[p.key] += p.cents;
+        for (const p of partsOf(trip, op)) {
+          const [mc, mv] = op.paidBy ? [op.currency, p.cents] : conv(op.currency, p.cents);
+          M(p.id, mc)[p.key] += mv;
+        }
         if (op.paidBy) {
           const P = ((paid[op.paidBy] ??= {})[op.currency] ??= {});
           for (const id in sh) P[id] = (P[id] || 0) + sh[id];
@@ -147,6 +177,7 @@ export function compute(trip) {
         const f = toC(op.fromAmount), t = toC(op.toAmount);
         C(op.fromCurrency).exOut += f;
         C(op.toCurrency).exIn += t;
+        if (PI.pot.has(op.id)) break; // من الخزنة: الأرصدة لا تتغيّر
         const { sf, st } = exParts(trip, op);
         for (const id in sf) M(id, op.fromCurrency).exch -= sf[id];
         for (const id in st) M(id, op.toCurrency).exch += st[id];
@@ -215,7 +246,8 @@ export function compute(trip) {
     }
     if (!Object.keys(paid[p]).length) delete paid[p];
   }
-  return { cash, mem, trusts, paid, pending, adv, hasTaken: trip.ops.some((o) => o.type === 'payout' && o.purpose !== 'advance'), used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer' || o.type === 'settle') };
+  for (const c in PI.rate) if (cash[c]) cash[c].potValue = Math.round((cash[c].trip * PI.rate[c]) / 100) * 100;
+  return { pot: PI, cash, mem, trusts, paid, pending, adv, hasTaken: trip.ops.some((o) => o.type === 'payout' && o.purpose !== 'advance'), used, hasExchange: trip.ops.some((o) => o.type === 'exchange' && !PI.pot.has(o.id)), hasTransfer: trip.ops.some((o) => o.type === 'transfer' || o.type === 'settle') };
 }
 
 // التسوية: رصيد كل فرد بعملة واحدة حسب الأسعار المكتوبة. يرجع null إن نقص سعر.
@@ -255,6 +287,8 @@ export function currencyUsed(trip, c) {
 // حركة حساب فرد: لكل عملة سطور {at, title, sub, debit (عليه), credit (له)}
 // title = الملاحظة إن وُجدت (هي الأهم)، وإلا الوصف؛ sub = الوصف ونوع النصيب
 export function statement(trip, id) {
+  const PI = potInfo(trip);
+  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100, `${Math.round(cents / 100).toLocaleString('en-US')} ${code(c)}`] : [c, cents, ''];
   const out = {};
   const add = (c, at, title, sub, debit, credit) => (out[c] ??= []).push({ at, title, sub, debit, credit });
   const name = (x) => (trip.members.find((m) => m.id === x) || { name: '؟' }).name;
@@ -271,18 +305,22 @@ export function statement(trip, id) {
         if (p.id !== id) continue;
         const tag = custom ? (p.key === 'shared' ? 'نصيبه من المشترك' : 'خاص به') : n > 1 ? `نصيبه من ${n}` : 'شخصي';
         const note = (op.notes || {})[p.key === 'shared' ? '__common' : id];
-        add(op.currency, op.at, ...pick(note, desc, tag), p.cents, 0);
+        const [mc, mv, orig] = op.paidBy ? [op.currency, p.cents, ''] : conv(op.currency, p.cents);
+        add(mc, op.at, ...pick(note, desc, [tag, orig].filter(Boolean).join(' · ')), mv, 0);
       }
       if (op.paidBy === id) add(op.currency, op.at, desc, 'دفعه من جيبه', 0, toC(op.amount));
     }
-    if (op.type === 'exchange') {
+    if (op.type === 'exchange' && !PI.pot.has(op.id)) {
       const { sf, st } = exParts(trip, op);
       if (sf[id]) {
         add(op.fromCurrency, op.at, ...pick(op.note, `صرف إلى ${code(op.toCurrency)}`, ''), sf[id], 0);
         add(op.toCurrency, op.at, ...pick(op.note, `صرف من ${code(op.fromCurrency)}`, ''), 0, st[id]);
       }
     }
-    if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) add(op.currency, op.at, ...pick(op.note, 'أخذ', ''), toC(op.amount), 0);
+    if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) {
+      const [mc, mv, orig] = conv(op.currency, toC(op.amount));
+      add(mc, op.at, ...pick(op.note, 'أخذ', orig), mv, 0);
+    }
     if (op.type === 'settle') {
       const pn = name(op.payer);
       if (op.payer === id) for (const [mid, v] of Object.entries(op.parts || {})) add(op.currency, op.at, ...pick(op.note, `تسوية مع ${name(mid)}`, ''), toC(v), 0);
