@@ -34,6 +34,12 @@ export function dateTime(ms) {
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 export const today = () => dateTime(Date.now()).slice(0, 10);
+// لخانة datetime-local: 2026-12-10T14:30 (بالتوقيت المحلي)
+export const localInput = (ms) => dateTime(ms).replace(' ', 'T');
+export function fromLocalInput(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || '');
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime() : NaN;
+}
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

@@ -1,7 +1,7 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
 import { compute, settle, memberUsed, currencyUsed, toC, sharers, statement } from './calc.js';
-import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode } from './util.js';
+import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode, localInput, fromLocalInput } from './util.js';
 import * as sync from './sync.js';
 
 const DEFAULT_CURRENCIES = ['دج', 'ر.س', '€', '$', 'د.ت'];
@@ -12,6 +12,7 @@ const TYPES = {
   transfer: 'نقل بين حسابين',
   payout: 'دفع لفرد',
   adv_return: 'إرجاع عُهدة',
+  count: 'جرد النقد',
   trust_in: 'أمانة مستلمة',
   trust_out: 'تسليم أمانة',
 };
@@ -110,6 +111,7 @@ function viewHome() {
         ${x.paidOut ? `<div><dt>أُعطي للأفراد</dt><dd>${money(x.paidOut)}</dd></div>` : ''}
         ${x.trust ? `<div><dt>منها أمانات</dt><dd>${money(x.trust)}</dd></div>` : ''}
         ${x.advHeld ? `<div><dt>وعند الأفراد عُهَد</dt><dd>${money(x.advHeld)}</dd></div>` : ''}
+        ${lastCount(c)}
       </dl>
     </section>`;
   }).join('');
@@ -121,6 +123,7 @@ function viewHome() {
     <button class="btn" data-act="new" data-type="trust_in">أمانة</button>
     <button class="btn" data-act="new" data-type="payout">دفع لفرد</button>
     <button class="btn" data-act="new" data-type="transfer">نقل بين حسابين</button>
+    <button class="btn span2" data-act="count">جرد النقد</button>
   </div>`;
 
   const pending = Object.values(r.trusts).filter((x) => x.remaining > 0);
@@ -149,6 +152,14 @@ function viewHome() {
 
   return `${cards}${actions}${empty}${pendingSplit}${advHtml}${trustsHtml}${membersTables(r)}
     ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
+}
+
+// آخر جرد لعملة: مطابق أم فيه فرق
+function lastCount(c) {
+  const o = T().ops.filter((x) => x.type === 'count' && x.currency === c).sort((a, b) => b.at - a.at)[0];
+  if (!o) return '';
+  const d = toC(o.counted) - toC(o.expected);
+  return `<div><dt>آخر جرد ${dateTime(o.at).slice(5)}</dt><dd class="${d ? 'neg' : 'pos'}">${d ? (d > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(d)) : 'مطابق ✓'}</dd></div>`;
 }
 
 function membersTables(r) {
@@ -203,6 +214,11 @@ function opLine(op, r) {
       sub: `لـ ${esc(targetLabel(op))}${op.note ? ' · ' + esc(op.note) : ''}`, amt: '', cls: '', raw: true };
     case 'payout': return { title: op.purpose === 'advance' ? `عُهدة لـ ${nameOf(op.to)}` : `دفع لـ ${nameOf(op.to)}`,
       sub: (op.purpose === 'advance' ? 'يصرفها على الرحلة' : 'من رصيده') + (op.note ? ' · ' + op.note : ''), amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
+    case 'count': {
+      const d = toC(op.counted) - toC(op.expected);
+      return { title: `جرد ${code(op.currency)}`, sub: `الموجود ${money(toC(op.counted))}`,
+        amt: d ? `${d > 0 ? 'زائد' : 'ناقص'} ${money(Math.abs(d))}` : 'مطابق ✓', cls: d ? 'neg' : 'pos' };
+    }
     case 'adv_return': return { title: `إرجاع عُهدة من ${nameOf(op.from)}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'transfer': return { title: `من ${nameOf(op.from)} إلى ${nameOf(op.to)}`, sub: op.note || '', amt: `${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_in': return { title: `أمانة من ${op.from || '—'} إلى ${op.to || '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
@@ -233,8 +249,9 @@ function viewOps() {
     } else if (isOpen) {
       const tr = r.trusts[op.id];
       extra = `<div class="opacts">
-        <button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>
+        ${op.type === 'count' ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
         ${tr && tr.remaining > 0 ? `<button class="btn" data-act="deliver" data-id="${esc(op.id)}">تسليم</button>` : ''}
+        ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn" data-act="countFix" data-id="${esc(op.id)}">سجّل الفرق مصروفاً</button>` : ''}
         <button class="btn danger-o" data-act="askDel" data-id="${esc(op.id)}">حذف</button></div>`;
     }
     return `<li class="op ${isOpen ? 'open' : ''}">
@@ -369,8 +386,8 @@ function chips(group, list, pressed, multi = false) {
 
 function openSheet(type, op = null, extra = {}) {
   const t = T();
-  S.sheet = { type, op };
-  const c0 = op ? (op.currency || op.fromCurrency) : (t.last[type] || t.defaultCurrency);
+  S.sheet = { type, op, openedAt: Date.now() };
+  const c0 = op ? (op.currency || op.fromCurrency) : (extra.currency || t.last[type] || t.defaultCurrency);
   const curs = t.currencies.map((c) => [c, code(c)]); // العلم والرمز على زر العملة
   const amt = (id, v, label = 'المبلغ') => `<label class="field">${label}
     <input id="${id}" class="amount" inputmode="decimal" autocomplete="off" value="${v ?? ''}" placeholder="0"></label>`;
@@ -388,11 +405,11 @@ function openSheet(type, op = null, extra = {}) {
   if (needMembers) {
     body = `<div class="empty">${type === 'transfer' ? 'يلزم فردان على الأقل.' : 'أضف أفراد العائلة أولاً.'}</div>`;
   } else if (type === 'expense') {
-    body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
-      <label class="field">الوصف<input id="fDesc" value="${esc(op?.desc)}" maxlength="80" placeholder="مثلاً: غداء، تاكسي، فندق"></label>
+    body = `${amt('fAmount', op?.amount ?? extra.amount)}${curRow('cur', c0)}
+      <label class="field">الوصف<input id="fDesc" value="${esc(op?.desc ?? extra.desc)}" maxlength="80" placeholder="مثلاً: غداء، تاكسي، فندق"></label>
       <div class="field">التقسيم<div class="chips wrap" role="radiogroup">
         ${chips('split', [['eq', 'بالتساوي'], ['custom', 'مبالغ مختلفة'], ['later', 'لاحقاً']],
-          (v) => v === (op?.mode === 'later' ? 'later' : op?.custom || op?.common ? 'custom' : 'eq'))}</div></div>
+          (v) => v === (op ? (op.mode === 'later' ? 'later' : op.custom || op.common ? 'custom' : 'eq') : extra.split || 'eq'))}</div></div>
       ${target()}
       <div id="customBox"></div>
       <div class="field">دُفع من<div class="chips wrap" role="radiogroup">
@@ -447,6 +464,8 @@ function openSheet(type, op = null, extra = {}) {
   sheetEl.innerHTML = `<form class="panel" data-form="sheet" novalidate>
     <h2>${op ? 'تعديل ' : ''}${TYPES[type]}</h2>
     ${body}
+    ${needMembers ? '' : `<label class="field">التاريخ والوقت
+      <input id="fAt" type="datetime-local" step="60" value="${localInput(op ? op.at : Date.now())}"></label>`}
     <p class="err" id="fErr" role="alert"></p>
     <div class="bar">
       ${needMembers ? `<button type="button" class="btn primary" data-act="goPeople">إضافة الأفراد</button>`
@@ -501,6 +520,7 @@ function submitSheet() {
   const { type, op } = S.sheet;
   const err = (m) => { $('#fErr', sheetEl).textContent = m; };
   const val = (id) => ($('#' + id, sheetEl)?.value || '').trim();
+  if (type === 'count') return submitCount();
   let data;
 
   if (type === 'exchange') {
@@ -588,8 +608,13 @@ function submitSheet() {
     }
   }
 
-  if (op) Object.assign(op, data);
-  else t.ops.push({ id: uid(), type, at: Date.now(), ...data });
+  // التاريخ: إن لم يُغيَّر يبقى كما هو (الجديد يأخذ وقت الحفظ)
+  const atIn = fromLocalInput(val('fAt'));
+  const atOrig = op ? op.at : S.sheet.openedAt;
+  let at = op ? op.at : Date.now();
+  if (!Number.isNaN(atIn) && localInput(atOrig) !== val('fAt')) at = atIn;
+  if (op) Object.assign(op, data, { at });
+  else t.ops.push({ id: uid(), type, at, ...data });
   closeSheet();
   S.open = null;
   save().then(() => toast(op ? 'عُدِّلت' : 'حُفظت'));
@@ -625,6 +650,52 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mCopy') copyText(statementText(mid)).then((ok) => toast(ok ? 'نُسخت الحركة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'mEdit') { closeSheet(); S.tab = 'people'; S.edit = 'm:' + mid; S.confirm = null; render(); $('#editName')?.focus(); }
 });
+
+// ---------- جرد النقد: تكتب ما في يدك فعلاً لكل عملة فيظهر الفرق ----------
+function openCount() {
+  const r = compute(T());
+  const list = r.used.length ? r.used : [T().defaultCurrency];
+  S.sheet = { type: 'count', expected: Object.fromEntries(list.map((c) => [c, (r.cash[c] || { total: 0 }).total])) };
+  sheetEl.innerHTML = `<form class="panel" data-form="sheet" novalidate>
+    <h2>جرد النقد</h2><p class="hint">عُدّ ما في يدك لكل عملة واكتبه (والأمانات معه). اترك الخانة فارغة لعملة لم تعدّها.</p>
+    ${list.map((c) => `<label class="crow"><span>${cur(c)}</span>
+      <input data-count="${esc(c)}" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+      <p class="hint" data-diff="${esc(c)}"></p>`).join('')}
+    <p class="err" id="fErr" role="alert"></p>
+    <div class="bar"><button class="btn primary">حفظ الجرد</button>
+      <button type="button" class="btn" data-act="closeSheet">إلغاء</button></div></form>`;
+  sheetEl.hidden = false;
+  document.body.classList.add('noscroll');
+  if (!history.state || !history.state.sheet) history.pushState({ sheet: 1 }, '');
+}
+
+function countHint() {
+  if (!S.sheet || S.sheet.type !== 'count') return;
+  sheetEl.querySelectorAll('input[data-count]').forEach((i) => {
+    const h = sheetEl.querySelector(`[data-diff="${CSS.escape(i.dataset.count)}"]`);
+    const v = parseAmount(i.value);
+    if (!(v >= 0) || !i.value.trim()) { h.textContent = ''; h.className = 'hint'; return; }
+    const d = toC(v) - S.sheet.expected[i.dataset.count];
+    h.textContent = d ? `${d > 0 ? 'زائد' : 'ناقص'} ${money(Math.abs(d))}` : 'مطابق ✓';
+    h.className = 'hint ' + (d ? 'neg' : 'pos');
+  });
+}
+
+function submitCount() {
+  const t = T();
+  const add = [];
+  for (const i of sheetEl.querySelectorAll('input[data-count]')) {
+    if (!i.value.trim()) continue;
+    const v = parseAmount(i.value);
+    if (!(v >= 0)) { $('#fErr', sheetEl).textContent = 'مبلغ غير صحيح'; return; }
+    add.push({ id: uid(), type: 'count', at: Date.now(), currency: i.dataset.count, counted: v, expected: S.sheet.expected[i.dataset.count] / 100 });
+  }
+  if (!add.length) { $('#fErr', sheetEl).textContent = 'اكتب مبلغاً واحداً على الأقل'; return; }
+  t.ops.push(...add);
+  closeSheet();
+  const short = add.filter((o) => toC(o.counted) !== toC(o.expected));
+  save().then(() => toast(short.length ? 'حُفظ الجرد — يوجد فرق، انظر العمليات' : 'حُفظ الجرد — مطابق ✓'));
+}
 
 // ---------- قائمة الفرد (ضغط مطوّل أو نقرة على الاسم) وحركة حسابه ----------
 function showPanel(html) {
@@ -705,7 +776,7 @@ function statementText(id) {
     openMemberMenu(el.dataset.member);
   });
 }
-sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
+sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
 
 // «مبالغ مختلفة»: خانة مبلغ لكل شخص مختار، والقيم المكتوبة تبقى عند تغيير الأشخاص
 function renderCustom() {
@@ -857,6 +928,12 @@ main.addEventListener('click', async (e) => {
     case 'tab': S.tab = b.dataset.tab; break;
     case 'new': openSheet(b.dataset.type); return;
     case 'deliver': openSheet('trust_out', null, { trustId: id }); return;
+    case 'count': openCount(); return;
+    case 'countFix': {
+      const o = t.ops.find((x) => x.id === id);
+      openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' });
+      return;
+    }
     case 'advReturn': openSheet('adv_return', null, { member: id, currency: b.dataset.c, amount: Number(b.dataset.v) / 100 }); return;
     case 'filter': S.filter = b.dataset.f; break;
     case 'toggleOp': S.open = S.open === id ? null : id; S.confirm = null; break;
