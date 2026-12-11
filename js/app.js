@@ -4,7 +4,7 @@ import { compute, settle, memberUsed, opInvolves, splitBy, currencyUsed, toC, sh
 import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode, localInput, fromLocalInput } from './util.js';
 import * as sync from './sync.js';
 
-const DEFAULT_CURRENCIES = ['دج', 'ر.س', '€', '$', 'د.ت'];
+const DEFAULT_CURRENCIES = ['ر.س', '$', '€', 'دج', 'د.ت'];
 const DEFAULT_CATS = ['🍽️ أكل', '🏨 سكن', '🚕 نقل', '✈️ تذاكر', '🛍️ تسوق', '🎁 هدايا', '🎡 ترفيه', '💊 صحة', '📦 أخرى'];
 const TYPES = {
   expense: 'مصروف',
@@ -41,11 +41,18 @@ function newTrip(name) {
   return {
     id: uid(), name, createdAt: Date.now(),
     currencies: [...DEFAULT_CURRENCIES], defaultCurrency: 'دج',
-    acct: 'دج', baseCurrency: 'ر.س', rates: {}, members: [], ops: [], last: {}, deleted: [], cats: [...DEFAULT_CATS],
+    acct: 'دج', curOrder1: true, baseCurrency: 'ر.س', rates: {}, members: [], ops: [], last: {}, deleted: [], cats: [...DEFAULT_CATS],
   };
 }
 
+// ترتيب العملات مرة واحدة (طلب المالك): الريال ثم الدولار ثم الأورو، ثم الباقي كما هو
+function orderCurrencies(list) {
+  const first = ['ر.س', '$', '€'].filter((c) => list.includes(c));
+  return [...first, ...list.filter((c) => !first.includes(c))];
+}
+
 function normalizeTrip(t) {
+  if (!t.curOrder1 && Array.isArray(t.currencies)) { t.currencies = orderCurrencies(t.currencies); t.curOrder1 = true; }
   return {
     ...newTrip(t.name || 'رحلة'), ...t,
     members: Array.isArray(t.members) ? t.members : [],
@@ -614,9 +621,9 @@ function viewMore() {
   }).join('');
 
   // العملات
-  const curChips = t.currencies.map((c) => {
+  const curChips = t.currencies.map((c, i) => {
     const used = currencyUsed(t, c);
-    return `<span class="chip static">${cur(c)}${c !== code(c) ? ` <span class="sub">${esc(c)}</span>` : ''}${used ? '' : ` <button class="x" data-act="delCur" data-c="${esc(c)}" aria-label="حذف ${esc(c)}">✕</button>`}</span>`;
+    return `<span class="chip static">${i ? `<button class="x" data-act="curUp" data-c="${esc(c)}" aria-label="تقديم ${esc(c)}">→</button> ` : ''}${cur(c)}${c !== code(c) ? ` <span class="sub">${esc(c)}</span>` : ''}${used ? '' : ` <button class="x" data-act="delCur" data-c="${esc(c)}" aria-label="حذف ${esc(c)}">✕</button>`}</span>`;
   }).join('');
   const opt = (list, v) => list.map((c) => `<option value="${esc(c)}" ${c === v ? 'selected' : ''}>${esc(code(c))}</option>`).join('');
 
@@ -1408,6 +1415,11 @@ main.addEventListener('click', async (e) => {
     case 'delCat':
       t.cats = t.cats.filter((c) => c !== b.dataset.c);
       await save(); return;
+    case 'curUp': {
+      const i = t.currencies.indexOf(b.dataset.c);
+      if (i > 0) [t.currencies[i - 1], t.currencies[i]] = [t.currencies[i], t.currencies[i - 1]];
+      await save(); return;
+    }
     case 'delCur':
       if (currencyUsed(t, b.dataset.c)) return toast('العملة مستعملة');
       if (t.currencies.length <= 1) return toast('تبقى عملة واحدة على الأقل');
