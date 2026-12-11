@@ -386,8 +386,10 @@ function openSettle(payerId, c) {
   if (!rows.length) return;
   const total = rows.reduce((s, m) => s + by[m.id], 0);
   showPanel(`<h2>تسوية مع ${esc(nameOf(payerId))} ${cur(c)}</h2>
-    <ul class="list">${rows.map((m) => `<li class="row"><span class="grow">${esc(m.name)}</span><b class="num">${money(by[m.id])}</b></li>`).join('')}
-      <li class="row"><span class="grow"><b>المجموع</b></span><b class="num">${money(total)}</b></li></ul>
+    <p class="hint">اختر من تسوّي حسابه، ويمكنك تغيير المبلغ لتسوية جزء منه.</p>
+    <ul class="list">${rows.map((m) => `<li class="row"><button type="button" class="chip grow" data-chip="stm" data-v="${esc(m.id)}" aria-pressed="true">${esc(m.name)}</button>
+        <input class="stamt" data-sid="${esc(m.id)}" data-max="${by[m.id]}" inputmode="decimal" autocomplete="off" value="${by[m.id] / 100}"></li>`).join('')}
+      <li class="row"><span class="grow"><b>المجموع</b></span><b class="num" id="stTotal">${money(total)}</b></li></ul>
     <label class="field">ملاحظة<input id="stNote" value="سُجّل في كروستور" maxlength="80"></label>
     <p class="hint">يُعدّ نصيب كل فرد مسدَّداً لـ ${esc(nameOf(payerId))}: يُنقل من حسابه إلى حساب الفرد، ويخرج من هذا الجدول. «في يدي» لا يتغيّر.</p>
     <div class="menu"><button class="btn primary" data-act="doSettle" data-id="${esc(payerId)}" data-c="${esc(c)}">تأكيد التسوية</button>
@@ -424,14 +426,37 @@ function opLine(op, r) {
   return { title: '?', sub: '', amt: '' };
 }
 
+function settleSum() {
+  const el = $('#stTotal', sheetEl);
+  if (!el) return;
+  let sum = 0;
+  for (const i of sheetEl.querySelectorAll('input[data-sid]')) {
+    const on = sheetEl.querySelector(`[data-chip="stm"][data-v="${i.dataset.sid}"]`).getAttribute('aria-pressed') === 'true';
+    i.disabled = !on;
+    const v = parseAmount(i.value);
+    if (on && v > 0) sum += toC(v);
+  }
+  el.textContent = money(sum);
+}
+
 async function doSettle(payerId, c) {
   const t = T();
   const r = compute(t);
   const by = (r.paid[payerId] || {})[c] || {};
   const parts = {};
-  for (const m of t.members) if (m.id !== payerId && by[m.id] > 0) parts[m.id] = by[m.id] / 100;
-  if (!Object.keys(parts).length) return closeSheet();
-  t.ops.push({ id: uid(), type: 'settle', at: Date.now(), payer: payerId, currency: c, parts, self: by[payerId] > 0 ? by[payerId] / 100 : 0, note: ($('#stNote')?.value || '').trim() });
+  let all = true;
+  for (const i of sheetEl.querySelectorAll('input[data-sid]')) {
+    const id = i.dataset.sid;
+    const on = sheetEl.querySelector(`[data-chip="stm"][data-v="${id}"]`).getAttribute('aria-pressed') === 'true';
+    const v = parseAmount(i.value);
+    if (!on || !(v > 0)) { all = false; continue; }
+    if (toC(v) > (by[id] || 0)) return toast(`أكثر مما على ${nameOf(id)} (${money(by[id] || 0)})`);
+    if (toC(v) < by[id]) all = false;
+    parts[id] = v;
+  }
+  if (!Object.keys(parts).length) return toast('اختر فرداً واحداً على الأقل');
+  // نصيب الدافع نفسه يُعدّ مسوّى فقط حين يُسوّى الجميع كاملاً
+  t.ops.push({ id: uid(), type: 'settle', at: Date.now(), payer: payerId, currency: c, parts, self: all && by[payerId] > 0 ? by[payerId] / 100 : 0, note: ($('#stNote')?.value || '').trim() });
   closeSheet();
   await save();
   toast('تمت التسوية');
@@ -936,6 +961,10 @@ sheetEl.addEventListener('click', (e) => {
     } else if (g === 'all') {
       chip.setAttribute('aria-pressed', 'true');
       sheetEl.querySelectorAll('[data-chip="tg"]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    } else if (g === 'stm') {
+      chip.setAttribute('aria-pressed', chip.getAttribute('aria-pressed') !== 'true');
+      settleSum();
+      return;
     } else if (g === 'cat' && chip.getAttribute('aria-pressed') === 'true') {
       chip.setAttribute('aria-pressed', 'false'); // التصنيف اختياري: الضغط ثانية يلغيه
     } else {
@@ -1096,6 +1125,7 @@ function guessCat(e) {
   if (c) c.setAttribute('aria-pressed', 'true');
 }
 sheetEl.addEventListener('input', guessCat);
+sheetEl.addEventListener('input', (e) => { if (e.target.dataset?.sid) settleSum(); });
 sheetEl.addEventListener('input', (e) => { if (e.target.id === 'pinIn') tryPin(e.target.value); });
 sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); exHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
 

@@ -250,3 +250,5 @@ details.cats summary { font-weight: 700; font-size: 16px; min-height: 44px; disp
 .xto { margin: -2px 0 6px; text-align: left; }
 .pin { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
 .pin input { font-size: 28px; text-align: center; letter-spacing: 8px; min-height: 56px; direction: ltr; }
+.stamt { width: 40%; min-height: 44px; text-align: left; direction: ltr; }
+.row .chip.grow { text-align: right; }
