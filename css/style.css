@@ -240,3 +240,10 @@ h3 { font-size: 15px; margin: 12px 0 6px; }
 .mc-bal .cur { font-size: 14px; }
 .mc-det { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); margin-top: 2px; }
 .mc-det b { color: var(--ink); font-weight: 600; }
+
+/* تصنيفات المصروف */
+details.cats { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 12px 8px; margin-top: 18px; }
+details.cats summary { font-weight: 700; font-size: 16px; min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.catrow { cursor: pointer; gap: 10px; }
+.catrow .grow { position: relative; }
+.catrow .cbar { display: block; height: 4px; border-radius: 2px; background: var(--accent); margin-top: 4px; }

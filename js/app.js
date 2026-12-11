@@ -5,6 +5,7 @@ import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code
 import * as sync from './sync.js';
 
 const DEFAULT_CURRENCIES = ['دج', 'ر.س', '€', '$', 'د.ت'];
+const DEFAULT_CATS = ['🍽️ أكل', '🏨 سكن', '🚕 نقل', '✈️ تذاكر', '🛍️ تسوق', '🎁 هدايا', '🎡 ترفيه', '💊 صحة', '📦 أخرى'];
 const TYPES = {
   expense: 'مصروف',
   receipt: 'استلام',
@@ -19,7 +20,7 @@ const TYPES = {
 
 const S = {
   trips: [], trip: null, tab: 'home', filter: 'all',
-  q: '', fCur: '', fMem: '', fDays: '', showF: false, showDel: false, // البحث والتصفية في «العمليات»
+  q: '', fCur: '', fMem: '', fCat: '', fDays: '', showF: false, showDel: false, // البحث والتصفية في «العمليات»
   open: null,     // العملية المفتوحة في القائمة
   confirm: null,  // ما ينتظر تأكيد الحذف
   edit: null,     // ما يُعدَّل داخل الصفحة (اسم فرد/رحلة)
@@ -37,7 +38,7 @@ function newTrip(name) {
   return {
     id: uid(), name, createdAt: Date.now(),
     currencies: [...DEFAULT_CURRENCIES], defaultCurrency: 'دج',
-    baseCurrency: 'ر.س', rates: {}, members: [], ops: [], last: {}, deleted: [],
+    baseCurrency: 'ر.س', rates: {}, members: [], ops: [], last: {}, deleted: [], cats: [...DEFAULT_CATS],
   };
 }
 
@@ -48,6 +49,7 @@ function normalizeTrip(t) {
     ops: Array.isArray(t.ops) ? t.ops : [],
     currencies: Array.isArray(t.currencies) && t.currencies.length ? t.currencies : [...DEFAULT_CURRENCIES],
     rates: t.rates || {}, last: t.last || {},
+    cats: Array.isArray(t.cats) ? t.cats : [...DEFAULT_CATS],
     deleted: Array.isArray(t.deleted) ? t.deleted : [], // سجل المحذوفات [{id, at, ops?, member?}]
   };
 }
@@ -210,8 +212,32 @@ function viewHome() {
     ? `<div class="empty">ابدأ بإضافة أفراد العائلة.<button class="btn primary" data-act="tab" data-tab="people">إضافة الأفراد</button></div>`
     : '';
 
-  return `${cards}${actions}${empty}${pendingSplit}${advHtml}${trustsHtml}${membersTables(r)}
+  return `${cards}${actions}${empty}${pendingSplit}${advHtml}${trustsHtml}${membersTables(r)}${catsHtml()}
     ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
+}
+
+// المصاريف حسب التصنيف لكل عملة: [{c, total, rows:[[cat, cents]]}]
+function catTotals() {
+  const by = {};
+  for (const o of T().ops) {
+    if (o.type !== 'expense') continue;
+    const k = o.cat || 'بلا تصنيف';
+    (by[o.currency] ||= {})[k] = (by[o.currency][k] || 0) + toC(o.amount);
+  }
+  return Object.entries(by).map(([c, m]) => {
+    const rows = Object.entries(m).sort((a, b) => b[1] - a[1]);
+    return { c, total: rows.reduce((s, x) => s + x[1], 0), rows };
+  });
+}
+function catsHtml() {
+  const all = catTotals();
+  if (!T().ops.some((o) => o.type === 'expense' && o.cat)) return '';
+  return `<details class="cats" ${S.catsOpen ? 'open' : ''}><summary>المصاريف حسب التصنيف</summary>${all.map(({ c, total, rows }) => `
+    <h3>${cur(c)} <span class="sub">المجموع ${money(total)}</span></h3>
+    <ul class="list">${rows.map(([k, v]) => `<li class="row catrow" data-act="catGo" data-f="${esc(k === 'بلا تصنيف' ? '-' : k)}">
+      <span class="grow">${esc(k)}<span class="cbar" style="width:${Math.round(v * 100 / total)}%"></span></span>
+      <span class="sub">${Math.round(v * 100 / total)}%</span><b class="num">${money(v)}</b></li>`).join('')}</ul>`).join('')}
+    <p class="hint">اضغط تصنيفاً لترى مصاريفه في «العمليات».</p></details>`;
 }
 
 // آخر جرد لعملة: مطابق أم فيه فرق
@@ -298,7 +324,7 @@ function paidTables(r) {
 
 function opLine(op, r) {
   switch (op.type) {
-    case 'expense': return { title: op.desc || 'مصروف', sub: `على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}${op.fromAdv ? ` · من عُهدة ${nameOf(op.fromAdv)}` : ''}`, amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
+    case 'expense': return { title: op.desc || op.cat || 'مصروف', sub: `${op.cat && op.desc ? op.cat + ' · ' : ''}على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}${op.fromAdv ? ` · من عُهدة ${nameOf(op.fromAdv)}` : ''}`, amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
     case 'receipt': return { title: `من ${nameOf(op.from)}`, sub: op.note || 'استلام', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'exchange': return {
       title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
@@ -334,7 +360,7 @@ function opText(op, r) {
   const names = t.members.filter((m) => opInvolves(t, op, m.id)).map((m) => m.name);
   const amts = [op.amount, op.fromAmount, op.toAmount, op.counted, op.common, ...Object.values(op.custom || {})]
     .filter((v) => v != null).map((v) => Math.round(Number(v)));
-  return norm([TYPES[op.type], l.title, stripTags(l.sub), op.desc, op.note, ...Object.values(op.notes || {}),
+  return norm([TYPES[op.type], op.cat, l.title, stripTags(l.sub), op.desc, op.note, ...Object.values(op.notes || {}),
     op.from, op.to, ...names, ...opCurs(op, r).map(isoCode), ...amts, dateTime(op.at)].join(' '));
 }
 const DAYS = [['', 'كل الأيام'], ['0', 'اليوم'], ['1', 'أمس'], ['3', 'آخر 3 أيام'], ['7', 'آخر أسبوع']];
@@ -345,7 +371,7 @@ function inPeriod(at) {
   if (n === 1) return at >= d0.getTime() - 864e5 && at < d0.getTime();
   return at >= d0.getTime() - (n ? (n - 1) : 0) * 864e5;
 }
-const filtersOn = () => S.filter !== 'all' || S.fCur || S.fMem || S.fDays !== '';
+const filtersOn = () => S.filter !== 'all' || S.fCur || S.fMem || S.fCat || S.fDays !== '';
 function filteredOps(r) {
   const t = T();
   const words = norm(S.q).split(/\s+/).filter(Boolean);
@@ -353,6 +379,7 @@ function filteredOps(r) {
     (S.filter === 'all' || o.type === S.filter)
     && (!S.fCur || opCurs(o, r).includes(S.fCur))
     && (!S.fMem || opInvolves(t, o, S.fMem))
+    && (!S.fCat || (S.fCat === '-' ? o.type === 'expense' && !o.cat : o.cat === S.fCat))
     && inPeriod(o.at)
     && (!words.length || ((txt) => words.every((w) => txt.includes(w)))(opText(o, r))));
 }
@@ -365,7 +392,8 @@ function viewOps() {
   const chip = (act, k, v, on) => `<button class="chip" data-act="${act}" data-f="${esc(k)}" aria-pressed="${on}">${v}</button>`;
   const types = [['all', 'الكل'], ...Object.entries(TYPES)].filter(([k]) => k === 'all' || t.ops.some((o) => o.type === k));
   const curs = t.currencies.filter((c) => currencyUsed(t, c));
-  const n = [S.filter !== 'all', S.fCur, S.fMem, S.fDays !== ''].filter(Boolean).length;
+  const n = [S.filter !== 'all', S.fCur, S.fMem, S.fCat, S.fDays !== ''].filter(Boolean).length;
+  const usedCats = [...new Set(t.ops.filter((o) => o.type === 'expense' && o.cat).map((o) => o.cat))];
   return `<div class="search">
       <input id="q" type="search" placeholder="🔍 بحث: وصف، ملاحظة، اسم، مبلغ..." value="${esc(S.q)}" autocomplete="off" enterkeyhint="search">
       <button class="btn ${n ? 'primary' : ''}" data-act="showF" aria-pressed="${S.showF}">تصفية${n ? ` (${n})` : ''}</button>
@@ -374,6 +402,7 @@ function viewOps() {
       <div class="flabel">النوع</div><div class="chips wrap">${types.map(([k, v]) => chip('filter', k, v, S.filter === k)).join('')}</div>
       ${curs.length > 1 ? `<div class="flabel">العملة</div><div class="chips wrap">${chip('fCur', '', 'الكل', !S.fCur)}${curs.map((c) => chip('fCur', c, cur(c), S.fCur === c)).join('')}</div>` : ''}
       <div class="flabel">الفرد</div><div class="chips wrap">${chip('fMem', '', 'الكل', !S.fMem)}${t.members.map((m) => chip('fMem', m.id, esc(m.name), S.fMem === m.id)).join('')}</div>
+      ${usedCats.length ? `<div class="flabel">التصنيف</div><div class="chips wrap">${chip('fCat', '', 'الكل', !S.fCat)}${usedCats.map((c) => chip('fCat', c, esc(c), S.fCat === c)).join('')}${chip('fCat', '-', 'بلا تصنيف', S.fCat === '-')}</div>` : ''}
       <div class="flabel">الفترة</div><div class="chips wrap">${DAYS.map(([k, v]) => chip('fDays', k, v, S.fDays === k)).join('')}</div>
       ${n ? '<button class="btn sm" data-act="clearF">مسح التصفية</button>' : ''}
     </div>
@@ -499,6 +528,9 @@ function viewMore() {
     <h2>العملات</h2><div class="chips wrap">${curChips}</div>
     <form class="row" data-form="addCur"><input id="newCur" class="grow" placeholder="عملة جديدة (مثلاً: ج.م)" maxlength="8" autocomplete="off">
       <button class="btn">إضافة</button></form>
+    <h2>تصنيفات المصروف</h2><div class="chips wrap">${t.cats.map((c) => `<span class="chip static">${esc(c)}${t.ops.some((o) => o.cat === c) ? '' : ` <button class="x" data-act="delCat" data-c="${esc(c)}" aria-label="حذف">✕</button>`}</span>`).join('')}</div>
+    <form class="row" data-form="addCat"><input id="newCat" class="grow" placeholder="تصنيف جديد (مثلاً: ☕ قهوة)" maxlength="24" autocomplete="off">
+      <button class="btn">إضافة</button></form>
     <label class="field">العملة الافتراضية للتسجيل
       <select data-act="defCur">${opt(t.currencies, t.defaultCurrency)}</select></label>
 
@@ -562,6 +594,8 @@ function openSheet(type, op = null, extra = {}) {
   } else if (type === 'expense') {
     body = `${amt('fAmount', op?.amount ?? extra.amount)}${curRow('cur', c0)}
       <label class="field">الوصف<input id="fDesc" value="${esc(op?.desc ?? extra.desc)}" maxlength="80" placeholder="مثلاً: غداء، تاكسي، فندق"></label>
+      <div class="field">التصنيف <span class="sub">(اختياري)</span><div class="chips wrap" role="radiogroup">
+        ${chips('cat', [...t.cats, ...(op?.cat && !t.cats.includes(op.cat) ? [op.cat] : [])].map((c) => [c, esc(c)]), (v) => v === (op ? op.cat || '' : extra.cat || ''))}</div></div>
       <div class="field">التقسيم<div class="chips wrap" role="radiogroup">
         ${chips('split', [['eq', 'بالتساوي'], ['custom', 'مبالغ مختلفة'], ['later', 'لاحقاً']],
           (v) => v === (op ? (op.mode === 'later' ? 'later' : op.custom || op.common ? 'custom' : 'eq') : extra.split || 'eq'))}</div></div>
@@ -709,7 +743,8 @@ function submitSheet() {
           if (toC(amount) > have + mine) return err(`عُهدة ${nameOf(fromAdv)} بـ ${code(currency)} لا تكفي (الباقي ${money(have + mine)})`);
         }
         const [split] = pressedVals('split');
-        data = { amount, currency, desc: val('fDesc'), paidBy, fromAdv, custom: null };
+        const [cat = ''] = pressedVals('cat');
+        data = { amount, currency, desc: val('fDesc'), cat, paidBy, fromAdv, custom: null };
         if (split === 'later') {
           Object.assign(data, { mode: 'later', ids: [] });
         } else {
@@ -787,6 +822,8 @@ sheetEl.addEventListener('click', (e) => {
     } else if (g === 'all') {
       chip.setAttribute('aria-pressed', 'true');
       sheetEl.querySelectorAll('[data-chip="tg"]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    } else if (g === 'cat' && chip.getAttribute('aria-pressed') === 'true') {
+      chip.setAttribute('aria-pressed', 'false'); // التصنيف اختياري: الضغط ثانية يلغيه
     } else {
       sheetEl.querySelectorAll(`[data-chip="${g}"]`).forEach((b) => b.setAttribute('aria-pressed', b === chip));
     }
@@ -931,6 +968,16 @@ function statementText(id) {
     openMemberMenu(el.dataset.member);
   });
 }
+// نفس الوصف السابق ⇐ نفس تصنيفه تلقائياً (إن لم تختر تصنيفاً)
+function guessCat(e) {
+  if (e.target.id !== 'fDesc' || pressedVals('cat').length) return;
+  const d = e.target.value.trim();
+  if (!d) return;
+  const o = [...T().ops].sort((a, b) => b.at - a.at).find((x) => x.type === 'expense' && x.cat && (x.desc || '').trim() === d);
+  const c = o && sheetEl.querySelector(`[data-chip="cat"][data-v="${CSS.escape(o.cat)}"]`);
+  if (c) c.setAttribute('aria-pressed', 'true');
+}
+sheetEl.addEventListener('input', guessCat);
 sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
 
 // «مبالغ مختلفة»: خانة مبلغ لكل شخص مختار، والقيم المكتوبة تبقى عند تغيير الأشخاص
@@ -986,6 +1033,11 @@ function summaryText() {
     const x = r.cash[c];
     L.push(`• ${money(x.total)} ${code(c)}${x.trust ? ` (منها أمانات ${money(x.trust)})` : ''} — مستلم ${money(x.received)}، مصروف ${money(x.spent + (x.advSpent || 0))}${x.exIn || x.exOut ? `، صرف عملة ${x.exIn - x.exOut >= 0 ? '+' : '−'}${money(Math.abs(x.exIn - x.exOut))}` : ''}`);
   }
+  const ct = catTotals();
+  if (T().ops.some((o) => o.type === 'expense' && o.cat)) {
+    L.push('', '📊 المصاريف حسب التصنيف:');
+    for (const { c, rows } of ct) L.push(`${code(c)}: ` + rows.map(([k, v]) => `${k} ${money(v)}`).join('، '));
+  }
   L.push('', '👥 حساب الأفراد:');
   for (const m of t.members) {
     const cs = Object.entries(r.mem[m.id] || {});
@@ -1029,10 +1081,10 @@ function csvText() {
   const t = T();
   const r = compute(t);
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['التاريخ', 'النوع', 'الوصف', 'المبلغ', 'العملة', 'من', 'على من / إلى', 'المبلغ المأخوذ', 'العملة المأخوذة']];
+  const rows = [['التاريخ', 'النوع', 'الوصف', 'المبلغ', 'العملة', 'من', 'على من / إلى', 'المبلغ المأخوذ', 'العملة المأخوذة', 'التصنيف']];
   for (const o of [...t.ops].sort((a, b) => a.at - b.at)) {
     const tr = o.trustId && r.trusts[o.trustId];
-    if (o.type === 'expense') rows.push([dateTime(o.at), TYPES[o.type], o.desc, o.amount, isoCode(o.currency), o.paidBy ? 'جيب ' + nameOf(o.paidBy) : '', targetLabel(o)]);
+    if (o.type === 'expense') rows.push([dateTime(o.at), TYPES[o.type], o.desc, o.amount, isoCode(o.currency), o.paidBy ? 'جيب ' + nameOf(o.paidBy) : '', targetLabel(o), '', '', o.cat || '']);
     if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), '']);
     if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, isoCode(o.fromCurrency), '', targetLabel(o), o.toAmount, isoCode(o.toCurrency)]);
     if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), o.from, o.to]);
@@ -1096,8 +1148,10 @@ main.addEventListener('click', async (e) => {
     case 'fCur': S.fCur = b.dataset.f; break;
     case 'fMem': S.fMem = b.dataset.f; break;
     case 'fDays': S.fDays = b.dataset.f; break;
+    case 'fCat': S.fCat = b.dataset.f; break;
+    case 'catGo': S.tab = 'ops'; S.filter = 'expense'; S.fCat = b.dataset.f; S.fCur = ''; S.fMem = ''; S.fDays = ''; S.q = ''; S.showF = true; S.showDel = false; window.scrollTo(0, 0); break;
     case 'showF': S.showF = !S.showF; break;
-    case 'clearF': S.filter = 'all'; S.fCur = ''; S.fMem = ''; S.fDays = ''; break;
+    case 'clearF': S.filter = 'all'; S.fCur = ''; S.fMem = ''; S.fCat = ''; S.fDays = ''; break;
     case 'toggleOp': S.open = S.open === id ? null : id; S.confirm = null; break;
     case 'editOp': {
       const op = t.ops.find((o) => o.id === id);
@@ -1159,6 +1213,9 @@ main.addEventListener('click', async (e) => {
       if (t.id === id) { await pickTrip(S.trips[0].id); return; }
       break;
     }
+    case 'delCat':
+      t.cats = t.cats.filter((c) => c !== b.dataset.c);
+      await save(); return;
     case 'delCur':
       if (currencyUsed(t, b.dataset.c)) return toast('العملة مستعملة');
       if (t.currencies.length <= 1) return toast('تبقى عملة واحدة على الأقل');
@@ -1198,6 +1255,8 @@ main.addEventListener('click', async (e) => {
   }
   render();
 });
+
+main.addEventListener('toggle', (e) => { if (e.target.classList?.contains('cats')) S.catsOpen = e.target.open; }, true);
 
 main.addEventListener('input', (e) => {
   if (e.target.id !== 'q') return;
@@ -1245,6 +1304,11 @@ main.addEventListener('submit', async (e) => {
     S.trips.push(n);
     await pickTrip(n.id);
     toast('أُنشئت الرحلة');
+  } else if (f === 'addCat') {
+    const v = $('#newCat').value.trim();
+    if (!v || t.cats.includes(v)) return;
+    t.cats.push(v);
+    await save();
   } else if (f === 'addCur') {
     const v = $('#newCur').value.trim();
     if (!v || t.currencies.includes(v)) return;
