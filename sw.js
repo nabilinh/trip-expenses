@@ -1,6 +1,6 @@
 // Service Worker: يخزّن كل ملفات التطبيق ليعمل بدون إنترنت.
 // عند كل تحديث: غيّر رقم VERSION فقط (مثلاً 1.0.1)، وأضف أي ملف جديد إلى FILES.
-const VERSION = '1.17.0';
+const VERSION = '1.18.0';
 const CACHE = 'trip-' + VERSION;
 const FILES = [
   './',

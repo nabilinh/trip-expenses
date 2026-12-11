@@ -222,10 +222,41 @@ function lastCount(c) {
   return `<div><dt>آخر جرد ${dateTime(o.at).slice(5)}</dt><dd class="${d ? 'neg' : 'pos'}">${d ? (d > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(d)) : 'مطابق ✓'}</dd></div>`;
 }
 
+// حساب الأفراد: بطاقة لكل فرد (الافتراضي) أو الجدول القديم — الاختيار يُحفظ في الهاتف
 function membersTables(r) {
   const t = T();
   if (!t.members.length) return '';
-  return paidTables(r) + r.used.map((c) => {
+  const asTable = localStorage.getItem('memView') === 'table';
+  const sw = `<div class="memhead"><h2>حساب الأفراد</h2><div class="chips">
+      <button class="chip" data-act="memView" data-v="cards" aria-pressed="${!asTable}">بطاقات</button>
+      <button class="chip" data-act="memView" data-v="table" aria-pressed="${asTable}">جدول</button></div></div>`;
+  return paidTables(r) + sw + (asTable ? memberTableHtml(r) : memberCardsHtml(r));
+}
+
+function memberCardsHtml(r) {
+  const t = T();
+  const cards = t.members.filter((m) => r.mem[m.id] && r.used.some((c) => r.mem[m.id][c])).map((m) => {
+    const curs = r.used.filter((c) => r.mem[m.id][c]);
+    const bal = curs.map((c) => {
+      const x = r.mem[m.id][c];
+      const b = x.balance;
+      const d = [['المشترك', x.shared], ['الشخصي', x.personal], ['أعطاني', x.given], ['صرف عملة', x.exch], ['نقل', x.moved], ['أخذ', x.taken],
+        ['عُهدة عنده', (r.adv[m.id] || {})[c] || 0]].filter(([, v]) => v);
+      return `<div class="mc-cur">
+        <div class="mc-bal ${b > 0 ? 'pos' : b < 0 ? 'neg' : ''}"><span>${b > 0 ? 'له' : b < 0 ? 'عليه' : 'صفر'}</span>
+          <b class="num">${b ? money(Math.abs(b)) : ''}</b> ${cur(c)}</div>
+        ${d.length ? `<div class="mc-det">${d.map(([k, v]) => `<span>${k} <b class="num">${money(v)}</b></span>`).join('')}</div>` : ''}</div>`;
+    }).join('');
+    return `<section class="mcard"><div class="mc-top"><b class="mc-name" data-member="${esc(m.id)}">${esc(m.name)}</b>
+        ${m.shares === false ? '<span class="sub">خارج «الكل»</span>' : ''}
+        <button class="btn sm" data-act="mStmtCard" data-id="${esc(m.id)}">الحركة ‹</button></div>${bal}</section>`;
+  }).join('');
+  return cards ? `<div class="mcards">${cards}</div><p class="hint">«له»: ما أعطاك أكثر من نصيبه. «عليه»: نصيبه أكثر مما أعطاك. اضغط مطولاً على الاسم للخيارات.</p>` : '';
+}
+
+function memberTableHtml(r) {
+  const t = T();
+  return r.used.map((c) => {
     const rows = t.members.filter((m) => r.mem[m.id] && r.mem[m.id][c]);
     if (!rows.length) return '';
     const ex = r.hasExchange, tr = r.hasTransfer, tk = r.hasTaken;
@@ -237,7 +268,7 @@ function membersTables(r) {
         <td class="num">${money(x.total)}</td><td class="num">${money(x.given)}</td>
         ${ex ? `<td class="num">${money(x.exch)}</td>` : ''}${tr ? `<td class="num">${money(x.moved)}</td>` : ''}${tk ? `<td class="num">${money(x.taken)}</td>` : ''}</tr>`;
     }).join('');
-    return `<h2>حساب الأفراد ${cur(c)}</h2><div class="scroll"><table>
+    return `<h3>${cur(c)}</h3><div class="scroll"><table>
       <thead><tr><th>الاسم</th><th>الرصيد</th><th>المشترك</th><th>الشخصي</th><th>المجموع</th><th>أعطاني</th>${ex ? '<th>صرف عملة</th>' : ''}${tr ? '<th>نقل</th>' : ''}${tk ? '<th>أخذ</th>' : ''}</tr></thead>
       <tbody>${body}</tbody>
       <tfoot><tr><th>المجموع</th>${balanceCell(sum.balance)}<td class="num">${money(sum.shared)}</td><td class="num">${money(sum.personal)}</td>
@@ -1060,6 +1091,8 @@ main.addEventListener('click', async (e) => {
     }
     case 'advReturn': openSheet('adv_return', null, { member: id, currency: b.dataset.c, amount: Number(b.dataset.v) / 100 }); return;
     case 'filter': S.filter = b.dataset.f; break;
+    case 'memView': localStorage.setItem('memView', b.dataset.v); break;
+    case 'mStmtCard': openStatement(id); return;
     case 'fCur': S.fCur = b.dataset.f; break;
     case 'fMem': S.fMem = b.dataset.f; break;
     case 'fDays': S.fDays = b.dataset.f; break;

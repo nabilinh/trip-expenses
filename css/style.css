@@ -222,3 +222,21 @@ input.amount { font-size: 28px; font-weight: 700; direction: ltr; text-align: ri
 .toast.act { pointer-events: auto; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 .toast button { background: none; border: 0; color: var(--accent); font: inherit; font-weight: 700; min-height: 44px; padding: 0 6px; cursor: pointer; }
 .dlink { display: block; margin: 12px auto; }
+
+/* بطاقة لكل فرد */
+.memhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 22px 0 8px; }
+.memhead h2 { margin: 0; }
+h3 { font-size: 15px; margin: 12px 0 6px; }
+.mcards { display: grid; gap: 10px; }
+.mcard { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+.mc-top { display: flex; align-items: center; gap: 8px; }
+.mc-name { font-size: 18px; flex: 1; }
+.mc-cur { padding: 8px 0 4px; }
+.mc-cur + .mc-cur { border-top: 1px dashed var(--line); }
+.mc-bal { display: flex; align-items: baseline; gap: 8px; color: var(--muted); }
+.mc-bal b { font-size: 26px; font-weight: 800; }
+.mc-bal.pos { color: var(--pos); }
+.mc-bal.neg { color: var(--neg); }
+.mc-bal .cur { font-size: 14px; }
+.mc-det { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.mc-det b { color: var(--ink); font-weight: 600; }
