@@ -22,6 +22,34 @@ export function split(cents, ids, seed = 0) {
 }
 const seedOf = (op) => Math.trunc((op.at || 0) / 1000);
 
+// يقسم مبلغاً (بالقروش) بنسبة أوزان {id: وزن}، بأعداد صحيحة؛ الوحدات الباقية لأكبر الكسور
+export function splitBy(cents, weights) {
+  const out = {};
+  const ids = Object.keys(weights).filter((id) => weights[id] > 0);
+  const W = ids.reduce((a, id) => a + weights[id], 0);
+  if (!W) return out;
+  const units = Math.round(cents / 100);
+  const raw = ids.map((id) => [id, (units * weights[id]) / W]);
+  let left = units;
+  for (const [id, x] of raw) { out[id] = Math.floor(x); left -= out[id]; }
+  raw.sort((a, b) => (b[1] - Math.floor(b[1])) - (a[1] - Math.floor(a[1])));
+  for (let i = 0; i < left; i++) out[raw[i % raw.length][0]] += 1;
+  for (const id in out) out[id] *= 100;
+  return out;
+}
+
+// صرف العملة: نصيب كل فرد من المدفوع (sf) والمأخوذ (st)
+// «مبالغ مختلفة» (exCustom): المدفوع كما كُتب لكل فرد، والمأخوذ بالنسبة نفسها؛ وإلا بالتساوي
+export function exParts(trip, op) {
+  if (op.exCustom) {
+    const sf = {};
+    for (const id in op.exCustom) if (toC(op.exCustom[id])) sf[id] = toC(op.exCustom[id]);
+    return { sf, st: splitBy(toC(op.toAmount), sf) };
+  }
+  const ids = idsOf(trip, op);
+  return { sf: split(toC(op.fromAmount), ids, seedOf(op)), st: split(toC(op.toAmount), ids, seedOf(op)) };
+}
+
 const emptyCash = () => ({ received: 0, spent: 0, exIn: 0, exOut: 0, trustIn: 0, trustOut: 0, paidOut: 0, advOut: 0, advIn: 0, advSpent: 0 });
 const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0, moved: 0, taken: 0 });
 
@@ -119,8 +147,7 @@ export function compute(trip) {
         const f = toC(op.fromAmount), t = toC(op.toAmount);
         C(op.fromCurrency).exOut += f;
         C(op.toCurrency).exIn += t;
-        const ids = idsOf(trip, op);
-        const sf = split(f, ids, seedOf(op)), st = split(t, ids, seedOf(op));
+        const { sf, st } = exParts(trip, op);
         for (const id in sf) M(id, op.fromCurrency).exch -= sf[id];
         for (const id in st) M(id, op.toCurrency).exch += st[id];
         break;
@@ -229,8 +256,7 @@ export function statement(trip, id) {
       if (op.paidBy === id) add(op.currency, op.at, desc, 'دفعه من جيبه', 0, toC(op.amount));
     }
     if (op.type === 'exchange') {
-      const ids = idsOf(trip, op);
-      const sf = split(toC(op.fromAmount), ids, seedOf(op)), st = split(toC(op.toAmount), ids, seedOf(op));
+      const { sf, st } = exParts(trip, op);
       if (sf[id]) {
         add(op.fromCurrency, op.at, ...pick(op.note, `صرف إلى ${code(op.toCurrency)}`, ''), sf[id], 0);
         add(op.toCurrency, op.at, ...pick(op.note, `صرف من ${code(op.fromCurrency)}`, ''), 0, st[id]);

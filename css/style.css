@@ -247,3 +247,4 @@ details.cats summary { font-weight: 700; font-size: 16px; min-height: 44px; disp
 .catrow { cursor: pointer; gap: 10px; }
 .catrow .grow { position: relative; }
 .catrow .cbar { display: block; height: 4px; border-radius: 2px; background: var(--accent); margin-top: 4px; }
+.xto { margin: -2px 0 6px; text-align: left; }

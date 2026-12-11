@@ -1,6 +1,6 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
-import { compute, settle, memberUsed, opInvolves, currencyUsed, toC, sharers, statement } from './calc.js';
+import { compute, settle, memberUsed, opInvolves, splitBy, currencyUsed, toC, sharers, statement } from './calc.js';
 import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode, localInput, fromLocalInput } from './util.js';
 import * as sync from './sync.js';
 
@@ -63,6 +63,7 @@ const T = () => S.trip;
 const nameOf = (id) => (T().members.find((m) => m.id === id) || { name: '؟' }).name;
 const targetLabel = (op) => {
   if (op.mode === 'later') return 'لم يُقسَّم بعد';
+  if (op.exCustom) return Object.entries(op.exCustom).map(([id, v]) => `${nameOf(id)} ${money(toC(v))}`).join('، ');
   if (op.custom || op.common) {
     const parts = toC(op.common || 0) ? [`الكل ${money(toC(op.common))}`] : [];
     for (const [id, v] of Object.entries(op.custom || {})) if (toC(v)) parts.push(`${nameOf(id)} ${money(toC(v))}`);
@@ -614,7 +615,10 @@ function openSheet(type, op = null, extra = {}) {
     body = `${amt('fFrom', op?.fromAmount, 'دفعتُ')}${curRow('cur', c0)}
       ${amt('fTo', op?.toAmount, 'وأخذتُ')}${curRow('cur2', to0)}
       <p class="hint" id="rateHint"></p>
+      <div class="field">التقسيم<div class="chips wrap" role="radiogroup">
+        ${chips('exsplit', [['eq', 'بالتساوي'], ['custom', 'مبالغ مختلفة']], (v) => v === (op?.exCustom ? 'custom' : 'eq'))}</div></div>
       ${target()}
+      <div id="exBox"></div>
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
   } else if (type === 'payout') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
@@ -675,6 +679,7 @@ function openSheet(type, op = null, extra = {}) {
   }
   updateRateHint();
   renderCustom();
+  renderExCustom();
   const first = $('.amount', sheetEl);
   if (first && !op) setTimeout(() => first.focus(), 50);
 }
@@ -717,8 +722,21 @@ function submitSheet() {
     const [fromCurrency] = pressedVals('cur'), [toCurrency] = pressedVals('cur2');
     if (!(fromAmount > 0) || !(toAmount > 0)) return err('اكتب المبلغين');
     if (fromCurrency === toCurrency) return err('اختر عملتين مختلفتين');
-    const tg = readTarget();
-    if (!tg.ids.length) return err('اختر لمن هذا الصرف');
+    let tg;
+    if (pressedVals('exsplit')[0] === 'custom') {
+      const exCustom = {};
+      let sum = 0;
+      for (const inp of sheetEl.querySelectorAll('#exBox input[data-xid]')) {
+        const v = inp.value.trim() ? parseAmount(inp.value) : 0;
+        if (!(v >= 0)) return err('مبلغ غير صحيح: ' + nameOf(inp.dataset.xid));
+        if (v > 0) { exCustom[inp.dataset.xid] = v; sum += toC(v); }
+      }
+      if (sum !== toC(fromAmount)) return err(`مجموع المبالغ ${money(sum)} لا يساوي المدفوع ${money(toC(fromAmount))}`);
+      tg = { mode: 'some', ids: Object.keys(exCustom), exCustom };
+    } else {
+      tg = { ...readTarget(), exCustom: null };
+      if (!tg.ids.length) return err('اختر لمن هذا الصرف');
+    }
     data = { fromAmount, fromCurrency, toAmount, toCurrency, ...tg, note: val('fNote') };
     t.last.exchange = fromCurrency;
     t.last.exchangeTo = toCurrency;
@@ -829,6 +847,8 @@ sheetEl.addEventListener('click', (e) => {
     }
     updateRateHint();
     if (g === 'split' || g === 'tg' || g === 'all') renderCustom();
+    if (g === 'exsplit') renderExCustom();
+    if (g === 'cur2') exHint();
     return;
   }
   const b = e.target.closest('[data-act]');
@@ -978,7 +998,7 @@ function guessCat(e) {
   if (c) c.setAttribute('aria-pressed', 'true');
 }
 sheetEl.addEventListener('input', guessCat);
-sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
+sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); exHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
 
 // «مبالغ مختلفة»: خانة مبلغ لكل شخص مختار، والقيم المكتوبة تبقى عند تغيير الأشخاص
 function renderCustom() {
@@ -1004,6 +1024,37 @@ function renderCustom() {
     <div class="field">مبلغ خاص بكل شخص${T().members.map((m) => row(m.id, esc(m.name))).join('')}
     <p class="hint" id="customHint"></p></div>`;
   customHint();
+}
+
+// «مبالغ مختلفة» في صرف العملة: كم دفع كل فرد من المبلغ المدفوع، والمأخوذ يُقسم بالنسبة نفسها
+function renderExCustom() {
+  const box = $('#exBox', sheetEl);
+  if (!box) return;
+  const custom = pressedVals('exsplit')[0] === 'custom';
+  $('#targetBox', sheetEl).hidden = custom;
+  if (!custom) { box.innerHTML = ''; return; }
+  const old = {};
+  box.querySelectorAll('input[data-xid]').forEach((i) => { old[i.dataset.xid] = i.value; });
+  const saved = (S.sheet.op || {}).exCustom || {};
+  box.innerHTML = `<div class="field">كم دفع كل شخص من المبلغ المدفوع${T().members.map((m) => `
+    <label class="crow"><span>${esc(m.name)}</span>
+      <input data-xid="${esc(m.id)}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(old[m.id] ?? saved[m.id] ?? '')}"></label>
+    <div class="sub xto" data-xto="${esc(m.id)}"></div>`).join('')}
+    <p class="hint" id="exHint"></p></div>`;
+  exHint();
+}
+function exHint() {
+  const h = $('#exHint', sheetEl);
+  if (!h) return;
+  const w = {};
+  let sum = 0;
+  sheetEl.querySelectorAll('#exBox input[data-xid]').forEach((i) => { const v = parseAmount(i.value); if (v > 0) { w[i.dataset.xid] = toC(v); sum += toC(v); } });
+  const total = toC(parseAmount($('#fFrom', sheetEl).value) || 0);
+  const st = splitBy(toC(parseAmount($('#fTo', sheetEl).value) || 0), w);
+  const [c2] = pressedVals('cur2');
+  sheetEl.querySelectorAll('#exBox [data-xto]').forEach((d) => { const v = st[d.dataset.xto]; d.textContent = v ? `يأخذ ${money(v)} ${code(c2 || '')}` : ''; });
+  const rest = total - sum;
+  h.textContent = `المجموع ${money(sum)} من ${money(total)}` + (rest ? ` — ${rest > 0 ? 'باقٍ' : 'زائد'} ${money(Math.abs(rest))}` : ' ✓');
 }
 
 function customHint() {
