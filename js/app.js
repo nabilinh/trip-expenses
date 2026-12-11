@@ -27,6 +27,8 @@ const S = {
   sheet: null,    // النموذج المفتوح {type, op}
   importData: null,
   sync: null,     // إعدادات النسخ إلى GitHub
+  lock: null,     // {salt, hash} رمز إظهار الأرصدة، أو null
+  unlocked: false,
 };
 
 const $ = (s, root = document) => root.querySelector(s);
@@ -88,6 +90,56 @@ function toast(msg, action) {
   el.classList.add('show');
   clearTimeout(toast.t);
   toast.t = setTimeout(() => el.classList.remove('show', 'act'), action ? 7000 : 2200);
+}
+
+// ---------- إخفاء الأرصدة ----------
+// مقفل: أرصدة الأفراد والتسوية والنسخ لا تُرسم أصلاً (لا علامة تدلّ عليها).
+// الفتح: ضغط مطوّل ثانيتين على اسم الرحلة ← الرمز. يعود القفل بعد 5 دقائق خارج البرنامج.
+const shown = () => !S.lock || S.unlocked;
+async function pinHash(pin, salt) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function lockNow() {
+  S.unlocked = false;
+  S.open = S.confirm = S.edit = null;
+  if (S.sheet) closeSheet();
+  render();
+}
+function openPin() {
+  showPanel(`<form class="pin" data-pin="1"><input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="الرمز">
+    <button type="button" class="btn" data-act="closeSheet">إغلاق</button></form>`);
+  S.sheet.type = 'pin';
+  setTimeout(() => $('#pinIn')?.focus(), 60);
+}
+async function tryPin(v) {
+  if (!S.lock || !v || v.length < 4) return;
+  if ((await pinHash(v, S.lock.salt)) !== S.lock.hash) return;
+  S.unlocked = true;
+  closeSheet();
+  render();
+}
+function setupLock() {
+  const head = $('header.top');
+  const sel = $('#tripSel');
+  let timer = null;
+  const cancel = () => clearTimeout(timer);
+  head.addEventListener('pointerdown', () => {
+    cancel();
+    timer = setTimeout(() => {
+      sel.disabled = true; // لا تُفتح قائمة الرحلات بعد الضغط المطوّل
+      setTimeout(() => { sel.disabled = false; }, 1200);
+      if (!S.lock) return;
+      if (S.unlocked) { lockNow(); toast('تم'); } else openPin();
+    }, 2000);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => head.addEventListener(ev, cancel));
+  head.addEventListener('contextmenu', (e) => e.preventDefault());
+  let away = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) away = Date.now();
+    else if (S.unlocked && away && Date.now() - away > 5 * 60e3) lockNow();
+  });
 }
 
 // ---------- المحذوفات والتراجع ----------
@@ -252,7 +304,7 @@ function lastCount(c) {
 // حساب الأفراد: بطاقة لكل فرد (الافتراضي) أو الجدول القديم — الاختيار يُحفظ في الهاتف
 function membersTables(r) {
   const t = T();
-  if (!t.members.length) return '';
+  if (!t.members.length || !shown()) return '';
   const asTable = localStorage.getItem('memView') === 'table';
   const sw = `<div class="memhead"><h2>حساب الأفراد</h2><div class="chips">
       <button class="chip" data-act="memView" data-v="cards" aria-pressed="${!asTable}">بطاقات</button>
@@ -535,7 +587,7 @@ function viewMore() {
     <label class="field">العملة الافتراضية للتسجيل
       <select data-act="defCur">${opt(t.currencies, t.defaultCurrency)}</select></label>
 
-    <h2>التسوية في نهاية الرحلة</h2>
+    ${shown() ? `<h2>التسوية في نهاية الرحلة</h2>
     <label class="field">أحسب الحساب النهائي بـ
       <select data-act="baseCur">${opt(t.currencies, t.baseCurrency)}</select></label>
     ${rates ? `<div class="rates">${rates}</div>` : ''}
@@ -555,12 +607,19 @@ function viewMore() {
     </div>
     <p class="hint">بعد كل عملية تُرفع نسخة تلقائياً حين يتوفر الإنترنت. المستودع يجب أن يكون خاصاً (Private).</p>
 
+    <h2>الحماية: إخفاء الأرصدة</h2>
+    <form class="row" data-form="setPin"><input id="newPin" class="grow" type="password" inputmode="numeric" maxlength="12" autocomplete="new-password"
+      placeholder="${S.lock ? 'رمز جديد (لتغييره)' : 'رمز من 4 أرقام أو أكثر'}"><button class="btn primary">حفظ</button></form>
+    ${S.lock ? '<button class="btn danger-o" data-act="pinOff">إلغاء الحماية</button>' : ''}
+    <p class="hint">${S.lock ? 'الحماية مفعّلة.' : 'غير مفعّلة.'} حين تُفعَّل تُخفى أرصدة الأفراد وحركاتهم والتسوية والنسخ دون أي علامة.
+      للإظهار أو الإخفاء: اضغط مطوّلاً ثانيتين على اسم الرحلة في الأعلى ثم اكتب الرمز. تعود مخفية بعد 5 دقائق خارج البرنامج.</p>
+
     <h2>النسخ الاحتياطي</h2>
     <div class="actions">
       <button class="btn" data-act="exportJson">تصدير نسخة (JSON)</button>
       <button class="btn" data-act="importJson">استيراد نسخة</button>
       <button class="btn" data-act="exportCsv">تصدير CSV</button>
-    </div>${imp}
+    </div>${imp}` : ''}
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
     <p class="hint">البيانات محفوظة في هذا الهاتف فقط. صدّر نسخة كل يوم أو يومين وأرسلها لنفسك.</p>
     <p class="hint center">الإصدار <span id="ver">${esc(S.version || '—')}</span></p>`;
@@ -921,7 +980,7 @@ function showPanel(html) {
 function openMemberMenu(id) {
   const name = esc(nameOf(id));
   showPanel(`<h2>${name}</h2><div class="menu">
-    <button class="btn primary" data-act="mStmt" data-id="${esc(id)}">حركة الحساب</button>
+    ${shown() ? `<button class="btn primary" data-act="mStmt" data-id="${esc(id)}">حركة الحساب</button>` : ''}
     <button class="btn" data-act="mNew" data-type="receipt" data-id="${esc(id)}">استلام من ${name}</button>
     <button class="btn" data-act="mNew" data-type="expense" data-id="${esc(id)}">مصروف شخصي على ${name}</button>
     <button class="btn" data-act="mNew" data-type="payout" data-id="${esc(id)}">دفع لـ ${name}</button>
@@ -931,6 +990,7 @@ function openMemberMenu(id) {
 }
 
 function openStatement(id) {
+  if (!shown()) return;
   const st = statement(T(), id);
   const curs = Object.keys(st);
   const sign = (v) => (v < 0 ? '−' : '') + money(Math.abs(v));
@@ -998,6 +1058,7 @@ function guessCat(e) {
   if (c) c.setAttribute('aria-pressed', 'true');
 }
 sheetEl.addEventListener('input', guessCat);
+sheetEl.addEventListener('input', (e) => { if (e.target.id === 'pinIn') tryPin(e.target.value); });
 sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); exHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
 
 // «مبالغ مختلفة»: خانة مبلغ لكل شخص مختار، والقيم المكتوبة تبقى عند تغيير الأشخاص
@@ -1071,7 +1132,7 @@ function customHint() {
   const rest = total - sum;
   h.textContent = `المجموع ${money(sum)} من ${money(total)}` + (rest ? ` — ${rest > 0 ? 'باقٍ' : 'زائد'} ${money(Math.abs(rest))}` : ' ✓');
 }
-sheetEl.addEventListener('submit', (e) => { e.preventDefault(); submitSheet(); });
+sheetEl.addEventListener('submit', (e) => { e.preventDefault(); if (S.sheet?.type === 'pin') return tryPin($('#pinIn')?.value); submitSheet(); });
 window.addEventListener('popstate', () => closeSheet(true));
 
 // ---------- الملخص والتصدير ----------
@@ -1089,6 +1150,7 @@ function summaryText() {
     L.push('', '📊 المصاريف حسب التصنيف:');
     for (const { c, rows } of ct) L.push(`${code(c)}: ` + rows.map(([k, v]) => `${k} ${money(v)}`).join('، '));
   }
+  if (shown()) {
   L.push('', '👥 حساب الأفراد:');
   for (const m of t.members) {
     const cs = Object.entries(r.mem[m.id] || {});
@@ -1112,6 +1174,7 @@ function summaryText() {
     if (!byCur) continue;
     L.push('', `🏪 ما دفعه ${payer.name} من جيبه:`);
     for (const c in byCur) for (const id in byCur[c]) L.push(`• عن ${nameOf(id)}: ${money(byCur[c][id])} ${code(c)}`);
+  }
   }
   const advL = [];
   for (const m of t.members) for (const c in r.adv[m.id] || {}) if (r.adv[m.id][c]) advL.push(`• ${m.name}: ${money(r.adv[m.id][c])} ${code(c)}`);
@@ -1264,6 +1327,9 @@ main.addEventListener('click', async (e) => {
       if (t.id === id) { await pickTrip(S.trips[0].id); return; }
       break;
     }
+    case 'pinOff':
+      S.lock = null; S.unlocked = false;
+      await db.setMeta('lock', null); toast('أُلغيت الحماية'); break;
     case 'delCat':
       t.cats = t.cats.filter((c) => c !== b.dataset.c);
       await save(); return;
@@ -1355,6 +1421,15 @@ main.addEventListener('submit', async (e) => {
     S.trips.push(n);
     await pickTrip(n.id);
     toast('أُنشئت الرحلة');
+  } else if (f === 'setPin') {
+    const v = $('#newPin').value.trim();
+    if (!/^\d{4,12}$/.test(v)) return toast('الرمز أرقام فقط، 4 على الأقل');
+    const salt = uid();
+    S.lock = { salt, hash: await pinHash(v, salt) };
+    S.unlocked = true;
+    await db.setMeta('lock', S.lock);
+    render();
+    toast('حُفظ الرمز — الأرصدة ظاهرة الآن');
   } else if (f === 'addCat') {
     const v = $('#newCat').value.trim();
     if (!v || t.cats.includes(v)) return;
@@ -1478,6 +1553,8 @@ async function start() {
   const curId = await db.getMeta('current');
   S.trip = S.trips.find((x) => x.id === curId) || S.trips[0];
   S.sync = await sync.getCfg();
+  S.lock = (await db.getMeta('lock')) || null;
+  setupLock();
   SY.last = await db.getMeta('syncLast');
   db.setOnChange(scheduleSync);
   render();
