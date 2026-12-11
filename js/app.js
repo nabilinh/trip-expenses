@@ -19,7 +19,7 @@ const TYPES = {
 
 const S = {
   trips: [], trip: null, tab: 'home', filter: 'all',
-  q: '', fCur: '', fMem: '', fDays: '', showF: false, // البحث والتصفية في «العمليات»
+  q: '', fCur: '', fMem: '', fDays: '', showF: false, showDel: false, // البحث والتصفية في «العمليات»
   open: null,     // العملية المفتوحة في القائمة
   confirm: null,  // ما ينتظر تأكيد الحذف
   edit: null,     // ما يُعدَّل داخل الصفحة (اسم فرد/رحلة)
@@ -37,7 +37,7 @@ function newTrip(name) {
   return {
     id: uid(), name, createdAt: Date.now(),
     currencies: [...DEFAULT_CURRENCIES], defaultCurrency: 'دج',
-    baseCurrency: 'ر.س', rates: {}, members: [], ops: [], last: {},
+    baseCurrency: 'ر.س', rates: {}, members: [], ops: [], last: {}, deleted: [],
   };
 }
 
@@ -48,6 +48,7 @@ function normalizeTrip(t) {
     ops: Array.isArray(t.ops) ? t.ops : [],
     currencies: Array.isArray(t.currencies) && t.currencies.length ? t.currencies : [...DEFAULT_CURRENCIES],
     rates: t.rates || {}, last: t.last || {},
+    deleted: Array.isArray(t.deleted) ? t.deleted : [], // سجل المحذوفات [{id, at, ops?, member?}]
   };
 }
 
@@ -70,12 +71,70 @@ const targetLabel = (op) => {
 const allLabel = () => `الكل (${sharers(T()).map(nameOf).join('، ') || 'لا أحد'})`;
 const cur = (c) => `<span class="cur">${flag(c) ? `<span class="flag">${flag(c)}</span>` : ''}${esc(isoCode(c))}</span>`;
 
-function toast(msg) {
+// action = {label, fn}: زر داخل الرسالة (مثل «تراجع») يبقى 7 ثوانٍ
+function toast(msg, action) {
   const el = $('#toast');
   el.textContent = msg;
+  el.classList.toggle('act', !!action);
+  if (action) {
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = () => { el.classList.remove('show', 'act'); clearTimeout(toast.t); action.fn(); };
+    el.append(' ', b);
+  }
   el.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => el.classList.remove('show'), 2200);
+  toast.t = setTimeout(() => el.classList.remove('show', 'act'), action ? 7000 : 2200);
+}
+
+// ---------- المحذوفات والتراجع ----------
+function trash(rec) {
+  const t = T();
+  rec = { id: uid(), at: Date.now(), ...rec };
+  t.deleted.unshift(rec);
+  return rec;
+}
+async function restore(recId, quiet) {
+  const t = T();
+  const rec = t.deleted.find((d) => d.id === recId);
+  if (!rec) return;
+  if (rec.ops) {
+    const orphan = rec.ops.find((o) => o.type === 'trust_out' && !rec.ops.some((x) => x.id === o.trustId) && !t.ops.some((x) => x.id === o.trustId));
+    if (orphan) return toast('استرجع الأمانة أولاً');
+    for (const o of rec.ops) if (!t.ops.some((x) => x.id === o.id)) t.ops.push(o);
+  }
+  if (rec.member && !t.members.some((m) => m.id === rec.member.id)) t.members.splice(Math.min(rec.pos ?? 99, t.members.length), 0, rec.member);
+  t.deleted = t.deleted.filter((d) => d.id !== recId);
+  await save();
+  toast(quiet ? 'تم التراجع' : 'استُرجعت');
+}
+function delTitle(rec, r) {
+  if (rec.member) return { title: `الفرد «${rec.member.name}»`, sub: 'فرد', amt: '', cls: 'muted' };
+  const main = rec.ops[0];
+  const l = opLine(main, r);
+  const n = rec.ops.length - 1;
+  return { ...l, title: l.raw ? stripTags(l.title) : l.title, sub: [TYPES[main.type], l.raw ? stripTags(l.sub) : l.sub, n ? `ومعها ${n} تسليم` : ''].filter(Boolean).join(' · ') };
+}
+function viewDeleted() {
+  const t = T();
+  const r = compute(t);
+  const rows = t.deleted.map((d) => {
+    const l = delTitle(d, r);
+    const main = d.ops ? d.ops[0] : null;
+    const ask = S.confirm === 'purge:' + d.id;
+    return `<li class="op open"><div class="opmain"><span class="grow"><span class="ttl">${esc(l.title)}</span>
+        <span class="sub">${esc(l.sub)}${main ? ' · ' + dateTime(main.at) : ''}</span>
+        <span class="sub">حُذفت ${dateTime(d.at)}</span></span><span class="num ${l.cls}">${l.amt}</span></div>
+      ${ask ? `<div class="confirm">حذف نهائي لا رجعة فيه؟
+          <button class="btn danger" data-act="purge" data-id="${esc(d.id)}">نعم</button>
+          <button class="btn" data-act="cancel">إلغاء</button></div>`
+        : `<div class="opacts"><button class="btn primary" data-act="restore" data-id="${esc(d.id)}">استرجاع</button>
+          <button class="btn danger-o" data-act="askPurge" data-id="${esc(d.id)}">حذف نهائي</button></div>`}</li>`;
+  }).join('');
+  return `<div class="row"><button class="btn" data-act="showDel">→ رجوع إلى العمليات</button></div>
+    <h2>سجل المحذوفات</h2>
+    <ul class="list ops">${rows || '<li class="empty">لا محذوفات.</li>'}</ul>
+    <p class="hint">كل ما تحذفه يبقى هنا حتى تسترجعه أو تحذفه نهائياً، ويُنسخ مع الرحلة إلى GitHub. المحذوفات لا تدخل في الحسابات.</p>`;
 }
 
 // ---------- الرسم ----------
@@ -269,7 +328,9 @@ function filteredOps(r) {
 
 function viewOps() {
   const t = T();
-  if (!t.ops.length) return `<div class="empty">لا توجد عمليات بعد.<button class="btn primary" data-act="new" data-type="expense">＋ مصروف</button></div>`;
+  if (S.showDel) return viewDeleted();
+  const delBtn = t.deleted.length ? `<button class="btn sm dlink" data-act="showDel">🗑 سجل المحذوفات (${t.deleted.length})</button>` : '';
+  if (!t.ops.length) return `<div class="empty">لا توجد عمليات بعد.<button class="btn primary" data-act="new" data-type="expense">＋ مصروف</button></div>${delBtn}`;
   const chip = (act, k, v, on) => `<button class="chip" data-act="${act}" data-f="${esc(k)}" aria-pressed="${on}">${v}</button>`;
   const types = [['all', 'الكل'], ...Object.entries(TYPES)].filter(([k]) => k === 'all' || t.ops.some((o) => o.type === k));
   const curs = t.currencies.filter((c) => currencyUsed(t, c));
@@ -285,7 +346,7 @@ function viewOps() {
       <div class="flabel">الفترة</div><div class="chips wrap">${DAYS.map(([k, v]) => chip('fDays', k, v, S.fDays === k)).join('')}</div>
       ${n ? '<button class="btn sm" data-act="clearF">مسح التصفية</button>' : ''}
     </div>
-    <div id="opsList">${opsListHtml()}</div>`;
+    <div id="opsList">${opsListHtml()}</div>${delBtn}`;
 }
 
 function opsListHtml() {
@@ -1012,9 +1073,17 @@ main.addEventListener('click', async (e) => {
     }
     case 'askDel': S.confirm = 'op:' + id; break;
     case 'delOp':
+    {
+      const gone = t.ops.filter((o) => o.id === id || o.trustId === id).sort((a, b) => (a.id === id ? -1 : b.id === id ? 1 : 0));
       t.ops = t.ops.filter((o) => o.id !== id && o.trustId !== id);
+      const rec = trash({ ops: gone });
       S.open = S.confirm = null;
-      await save(); toast('حُذفت'); return;
+      await save(); toast('حُذفت', { label: 'تراجع', fn: () => restore(rec.id, true) }); return;
+    }
+    case 'showDel': S.showDel = !S.showDel; S.confirm = null; window.scrollTo(0, 0); break;
+    case 'restore': await restore(id); return;
+    case 'askPurge': S.confirm = 'purge:' + id; break;
+    case 'purge': t.deleted = t.deleted.filter((d) => d.id !== id); S.confirm = null; await save(); toast('حُذفت نهائياً'); return;
     case 'cancel': S.confirm = S.edit = null; break;
     case 'editMember': S.edit = 'm:' + id; S.confirm = null; render(); $('#editName')?.focus(); return;
     case 'saveMember': {
@@ -1031,8 +1100,12 @@ main.addEventListener('click', async (e) => {
     case 'askDelMember': S.confirm = 'm:' + id; S.edit = null; break;
     case 'delMember':
       if (memberUsed(t, id)) { toast('له عمليات، لا يُحذف'); S.confirm = null; break; }
+    {
+      const pos = t.members.findIndex((m) => m.id === id);
+      const rec = trash({ member: t.members[pos], pos });
       t.members = t.members.filter((m) => m.id !== id);
-      S.confirm = null; await save(); return;
+      S.confirm = null; await save(); toast('حُذف', { label: 'تراجع', fn: () => restore(rec.id, true) }); return;
+    }
     case 'copy': toast((await copyText(summaryText())) ? 'نُسخ الملخص' : 'تعذّر النسخ'); return;
     case 'pickTrip': await pickTrip(id); return;
     case 'editTrip': S.edit = 't:' + id; S.confirm = null; render(); $('#editTrip')?.focus(); return;
@@ -1151,7 +1224,7 @@ $('#nav').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
   S.tab = b.dataset.tab;
-  S.open = S.confirm = S.edit = null;
+  S.open = S.confirm = S.edit = null; S.showDel = false;
   render();
   window.scrollTo(0, 0);
   if (S.tab === 'more') showVersion();
