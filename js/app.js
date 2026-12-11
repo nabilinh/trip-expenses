@@ -557,6 +557,7 @@ function opsListHtml() {
     } else if (isOpen) {
       const tr = r.trusts[op.id];
       extra = `<div class="opacts">
+        ${op.type === 'expense' ? `<button class="btn" data-act="repeatOp" data-id="${esc(op.id)}">تكرار</button>` : ''}
         ${op.type === 'count' || op.type === 'settle' ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
         ${tr && tr.remaining > 0 ? `<button class="btn" data-act="deliver" data-id="${esc(op.id)}">تسليم</button>` : ''}
         ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn" data-act="countFix" data-id="${esc(op.id)}">سجّل الفرق مصروفاً</button>` : ''}
@@ -704,9 +705,24 @@ function chips(group, list, pressed, multi = false) {
     ${multi ? '' : 'role="radio"'} aria-pressed="${pressed(v)}">${esc(label)}</button>`).join('');
 }
 
+// آخر 3 مصاريف مختلفة (بالوصف والعملة) لتكرارها بضغطة
+function recentChips() {
+  const seen = new Set(), list = [];
+  for (const o of [...T().ops].filter((x) => x.type === 'expense').sort((a, b) => b.at - a.at)) {
+    const k = (o.desc || o.cat || '') + '|' + o.currency;
+    if (seen.has(k)) continue;
+    seen.add(k); list.push(o);
+    if (list.length === 3) break;
+  }
+  if (!list.length) return '';
+  return `<div class="field">تكرار<div class="chips scroll">${list.map((o) => `<button type="button" class="chip" data-act="repeat" data-id="${esc(o.id)}">↻ ${esc(o.desc || o.cat || 'مصروف')} ${money(toC(o.amount))} ${cur(o.currency)}</button>`).join('')}</div></div>`;
+}
+
 function openSheet(type, op = null, extra = {}) {
   const t = T();
-  S.sheet = { type, op, openedAt: Date.now() };
+  // extra.copy: «تكرار» — النموذج مملوء من op لكنه عملية جديدة
+  const isEdit = !!op && !extra.copy;
+  S.sheet = { type, op: isEdit ? op : null, tpl: extra.copy ? op : null, openedAt: Date.now() };
   const c0 = op ? (op.currency || op.fromCurrency) : (extra.currency || t.last[type] || t.defaultCurrency);
   const curs = t.currencies.map((c) => [c, code(c)]); // العلم والرمز على زر العملة
   const amt = (id, v, label = 'المبلغ') => `<label class="field">${label}
@@ -788,10 +804,11 @@ function openSheet(type, op = null, extra = {}) {
   }
 
   sheetEl.innerHTML = `<form class="panel" data-form="sheet" novalidate>
-    <h2>${op ? 'تعديل ' : ''}${TYPES[type]}</h2>
+    <h2>${isEdit ? 'تعديل ' : extra.copy ? 'تكرار ' : ''}${TYPES[type]}</h2>
+    ${type === 'expense' && !op && !needMembers ? recentChips() : ''}
     ${body}
     ${needMembers ? '' : `<label class="field">التاريخ والوقت
-      <input id="fAt" type="datetime-local" step="60" value="${localInput(op ? op.at : Date.now())}"></label>`}
+      <input id="fAt" type="datetime-local" step="60" value="${localInput(isEdit ? op.at : Date.now())}"></label>`}
     <p class="err" id="fErr" role="alert"></p>
     <div class="bar">
       ${needMembers ? `<button type="button" class="btn primary" data-act="goPeople">إضافة الأفراد</button>`
@@ -994,6 +1011,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'goPeople') { closeSheet(); S.tab = 'people'; render(); }
   const mid = b.dataset.id;
   if (b.dataset.act === 'mStmt') openStatement(mid);
+  if (b.dataset.act === 'repeat') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', o, { copy: true }); }
   if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
@@ -1151,7 +1169,7 @@ function renderCustom() {
   const old = {}, oldN = {};
   box.querySelectorAll('input[data-cid]').forEach((i) => { old[i.dataset.cid] = i.value; });
   box.querySelectorAll('input[data-nid]').forEach((i) => { oldN[i.dataset.nid] = i.value; });
-  const op = S.sheet.op || {};
+  const op = S.sheet.op || S.sheet.tpl || {};
   const saved = { ...(op.custom || {}), __common: op.common || '' };
   const notes = op.notes || {};
   // كل مبلغ مع ملاحظته؛ ملاحظة الشخص تظهر حين يُكتب له مبلغ
@@ -1176,7 +1194,7 @@ function renderExCustom() {
   if (!custom) { box.innerHTML = ''; return; }
   const old = {};
   box.querySelectorAll('input[data-xid]').forEach((i) => { old[i.dataset.xid] = i.value; });
-  const saved = (S.sheet.op || {}).exCustom || {};
+  const saved = (S.sheet.op || S.sheet.tpl || {}).exCustom || {};
   box.innerHTML = `<div class="field">كم دفع كل شخص من المبلغ المدفوع${T().members.map((m) => `
     <label class="crow"><span>${esc(m.name)}</span>
       <input data-xid="${esc(m.id)}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(old[m.id] ?? saved[m.id] ?? '')}"></label>
@@ -1332,6 +1350,7 @@ main.addEventListener('click', async (e) => {
     case 'deliver': openSheet('trust_out', null, { trustId: id }); return;
     case 'count': openCount(); return;
     case 'askSettle': openSettle(id, b.dataset.c); return;
+    case 'repeatOp': { const o = t.ops.find((x) => x.id === id); if (o) openSheet('expense', o, { copy: true }); return; }
     case 'countFix': {
       const o = t.ops.find((x) => x.id === id);
       openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' });
