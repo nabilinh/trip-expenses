@@ -5,18 +5,22 @@ import { code } from './util.js';
 export const toC = (x) => Math.round(Number(x) * 100);
 
 // يقسم مبلغاً (بالقروش) بالتساوي، والقروش الباقية للأوائل
-export function split(cents, ids) {
+// بأعداد صحيحة فقط (بلا كسور): الوحدات الباقية تُعطى للأوائل
+// seed: يدوّر من يأخذ الوحدة الزائدة من عملية إلى أخرى، فلا يتحمّلها الشخص نفسه دائماً
+export function split(cents, ids, seed = 0) {
   const out = {};
   const n = ids.length;
   if (!n) return out;
-  const base = Math.trunc(cents / n);
-  let rest = cents - base * n;
-  for (const id of ids) {
-    out[id] = base + (rest > 0 ? 1 : 0);
-    if (rest > 0) rest--;
-  }
+  const units = Math.round(cents / 100);
+  const base = Math.trunc(units / n);
+  const rest = units - base * n;
+  const start = Math.abs(Math.trunc(seed)) % n;
+  ids.forEach((id, i) => {
+    out[id] = (base + ((i - start + n) % n < rest ? 1 : 0)) * 100;
+  });
   return out;
 }
+const seedOf = (op) => Math.trunc((op.at || 0) / 1000);
 
 const emptyCash = () => ({ received: 0, spent: 0, exIn: 0, exOut: 0, trustIn: 0, trustOut: 0 });
 const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0, moved: 0 });
@@ -37,13 +41,13 @@ export function partsOf(trip, op) {
   if (op.mode === 'later') return [];
   const out = [];
   if (op.custom || op.common) {
-    const s = split(toC(op.common || 0), sharers(trip));
+    const s = split(toC(op.common || 0), sharers(trip), seedOf(op));
     for (const id in s) if (s[id]) out.push({ id, cents: s[id], key: 'shared' });
     for (const id in op.custom || {}) if (toC(op.custom[id])) out.push({ id, cents: toC(op.custom[id]), key: 'personal' });
     return out;
   }
   const ids = idsOf(trip, op);
-  const s = split(toC(op.amount), ids);
+  const s = split(toC(op.amount), ids, seedOf(op));
   const key = ids.length > 1 ? 'shared' : 'personal';
   for (const id in s) out.push({ id, cents: s[id], key });
   return out;
@@ -100,7 +104,7 @@ export function compute(trip) {
         C(op.fromCurrency).exOut += f;
         C(op.toCurrency).exIn += t;
         const ids = idsOf(trip, op);
-        const sf = split(f, ids), st = split(t, ids);
+        const sf = split(f, ids, seedOf(op)), st = split(t, ids, seedOf(op));
         for (const id in sf) M(id, op.fromCurrency).exch -= sf[id];
         for (const id in st) M(id, op.toCurrency).exch += st[id];
         break;
@@ -177,37 +181,40 @@ export function currencyUsed(trip, c) {
   return trip.ops.some((o) => o.currency === c || o.fromCurrency === c || o.toCurrency === c);
 }
 
-// حركة حساب فرد: لكل عملة سطور {at, desc, debit (عليه), credit (له)} بنفس تقسيم compute
+// حركة حساب فرد: لكل عملة سطور {at, title, sub, debit (عليه), credit (له)}
+// title = الملاحظة إن وُجدت (هي الأهم)، وإلا الوصف؛ sub = الوصف ونوع النصيب
 export function statement(trip, id) {
   const out = {};
-  const add = (c, at, desc, debit, credit) => (out[c] ??= []).push({ at, desc, debit, credit });
+  const add = (c, at, title, sub, debit, credit) => (out[c] ??= []).push({ at, title, sub, debit, credit });
   const name = (x) => (trip.members.find((m) => m.id === x) || { name: '؟' }).name;
+  const pick = (note, desc, tag) => note
+    ? [note, [tag, desc].filter(Boolean).join(' · ')]
+    : [desc, tag];
   for (const op of [...trip.ops].sort((a, b) => a.at - b.at)) {
-    if (op.type === 'receipt' && op.from === id) add(op.currency, op.at, 'أعطاني' + (op.note ? ' — ' + op.note : ''), 0, toC(op.amount));
+    if (op.type === 'receipt' && op.from === id) add(op.currency, op.at, ...pick(op.note, 'أعطاني', ''), 0, toC(op.amount));
     if (op.type === 'expense') {
-      const a = toC(op.amount);
-      const label = op.desc || 'مصروف';
+      const desc = op.desc || 'مصروف';
       const custom = !!(op.custom || op.common);
       const n = idsOf(trip, op).length;
       for (const p of partsOf(trip, op)) {
         if (p.id !== id) continue;
-        const note = custom ? (p.key === 'shared' ? ' (نصيبه من المشترك)' : ' (خاص به)') : n > 1 ? ` (نصيبه من ${n})` : '';
-        const extra = (op.notes || {})[p.key === 'shared' ? '__common' : id];
-        add(op.currency, op.at, label + note + (extra ? ' — ' + extra : ''), p.cents, 0);
+        const tag = custom ? (p.key === 'shared' ? 'نصيبه من المشترك' : 'خاص به') : n > 1 ? `نصيبه من ${n}` : 'شخصي';
+        const note = (op.notes || {})[p.key === 'shared' ? '__common' : id];
+        add(op.currency, op.at, ...pick(note, desc, tag), p.cents, 0);
       }
-      if (op.paidBy === id) add(op.currency, op.at, 'دفعه من جيبه: ' + label, 0, a);
+      if (op.paidBy === id) add(op.currency, op.at, desc, 'دفعه من جيبه', 0, toC(op.amount));
     }
     if (op.type === 'exchange') {
       const ids = idsOf(trip, op);
-      const sf = split(toC(op.fromAmount), ids), st = split(toC(op.toAmount), ids);
+      const sf = split(toC(op.fromAmount), ids, seedOf(op)), st = split(toC(op.toAmount), ids, seedOf(op));
       if (sf[id]) {
-        add(op.fromCurrency, op.at, `صرف إلى ${code(op.toCurrency)}`, sf[id], 0);
-        add(op.toCurrency, op.at, `صرف من ${code(op.fromCurrency)}`, 0, st[id]);
+        add(op.fromCurrency, op.at, ...pick(op.note, `صرف إلى ${code(op.toCurrency)}`, ''), sf[id], 0);
+        add(op.toCurrency, op.at, ...pick(op.note, `صرف من ${code(op.fromCurrency)}`, ''), 0, st[id]);
       }
     }
     if (op.type === 'transfer') {
-      if (op.from === id) add(op.currency, op.at, 'نقل إلى ' + name(op.to) + (op.note ? ' — ' + op.note : ''), toC(op.amount), 0);
-      if (op.to === id) add(op.currency, op.at, 'نقل من ' + name(op.from) + (op.note ? ' — ' + op.note : ''), 0, toC(op.amount));
+      if (op.from === id) add(op.currency, op.at, ...pick(op.note, 'نقل إلى ' + name(op.to), ''), toC(op.amount), 0);
+      if (op.to === id) add(op.currency, op.at, ...pick(op.note, 'نقل من ' + name(op.from), ''), 0, toC(op.amount));
     }
   }
   return out;

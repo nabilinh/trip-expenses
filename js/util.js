@@ -9,7 +9,8 @@ export const flag = (c) => FLAGS[CODES[c] || c] || '';
 export const code = (c) => { const k = CODES[c] || c; return FLAGS[k] ? `${FLAGS[k]} ${k}` : k; };
 export const isoCode = (c) => CODES[c] || c;
 
-const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+// بلا كسور أبداً: كل مبلغ يُعرض مقرَّباً إلى أقرب عدد صحيح
+const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 // قروش → نص بأرقام لاتينية: 1,250.5
 export const money = (cents) => nf.format(cents / 100);

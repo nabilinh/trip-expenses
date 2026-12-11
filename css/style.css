@@ -95,7 +95,12 @@ h2 .cur { font-size: 13px; }
 th[data-member], span[data-member] { text-decoration: underline dotted var(--muted); text-underline-offset: 4px; }
 .menu { display: grid; gap: 8px; }
 .menu .btn { min-height: 52px; font-size: 17px; }
-.stmt td { font-size: 13px; }
+.st { display: flex; gap: 10px; align-items: center; padding: 10px 12px; }
+.st-title { font-weight: 700; font-size: 16px; }
+.st .sub { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+.st-amt { text-align: left; flex: none; }
+.st-amt .num:first-child { font-weight: 800; font-size: 16px; }
+.st-head { display: flex; justify-content: space-between; align-items: center; margin: 14px 2px 6px; font-size: 16px; }
 .nowrap { white-space: nowrap; }
 .crow { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-weight: 400; }
 .crow span { flex: 1; }

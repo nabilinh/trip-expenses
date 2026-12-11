@@ -149,16 +149,16 @@ function membersTables(r) {
     const body = rows.map((m) => {
       const x = r.mem[m.id][c];
       for (const k in sum) sum[k] += x[k];
-      return `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th><td class="num">${money(x.shared)}</td><td class="num">${money(x.personal)}</td>
+      return `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th>${balanceCell(x.balance)}<td class="num">${money(x.shared)}</td><td class="num">${money(x.personal)}</td>
         <td class="num">${money(x.total)}</td><td class="num">${money(x.given)}</td>
-        ${ex ? `<td class="num">${money(x.exch)}</td>` : ''}${tr ? `<td class="num">${money(x.moved)}</td>` : ''}${balanceCell(x.balance)}</tr>`;
+        ${ex ? `<td class="num">${money(x.exch)}</td>` : ''}${tr ? `<td class="num">${money(x.moved)}</td>` : ''}</tr>`;
     }).join('');
     return `<h2>حساب الأفراد ${cur(c)}</h2><div class="scroll"><table>
-      <thead><tr><th>الاسم</th><th>المشترك</th><th>الشخصي</th><th>المجموع</th><th>أعطاني</th>${ex ? '<th>صرف عملة</th>' : ''}${tr ? '<th>نقل</th>' : ''}<th>الرصيد</th></tr></thead>
+      <thead><tr><th>الاسم</th><th>الرصيد</th><th>المشترك</th><th>الشخصي</th><th>المجموع</th><th>أعطاني</th>${ex ? '<th>صرف عملة</th>' : ''}${tr ? '<th>نقل</th>' : ''}</tr></thead>
       <tbody>${body}</tbody>
-      <tfoot><tr><th>المجموع</th><td class="num">${money(sum.shared)}</td><td class="num">${money(sum.personal)}</td>
+      <tfoot><tr><th>المجموع</th>${balanceCell(sum.balance)}<td class="num">${money(sum.shared)}</td><td class="num">${money(sum.personal)}</td>
         <td class="num">${money(sum.total)}</td><td class="num">${money(sum.given)}</td>${ex ? `<td class="num">${money(sum.exch)}</td>` : ''}${tr ? `<td class="num">${money(sum.moved)}</td>` : ''}
-        ${balanceCell(sum.balance)}</tr></tfoot></table></div>`;
+        </tr></tfoot></table></div>`;
   }).join('');
 }
 
@@ -295,7 +295,7 @@ function viewMore() {
     const parts = Object.entries(r.mem[m.id] || {}).filter(([, x]) => x.balance)
       .map(([c, x]) => `${x.balance > 0 ? '+' : '−'}${money(Math.abs(x.balance))} ${cur(c)}`).join('<br>') || '0';
     const v = st[m.id];
-    return `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th><td class="num">${parts}</td>${v == null ? '<td class="num muted">ينقص سعر</td>' : balanceCell(v)}</tr>`;
+    return `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th>${v == null ? '<td class="num muted">ينقص سعر</td>' : balanceCell(v)}<td class="num">${parts}</td></tr>`;
   }).join('');
 
   const imp = S.importData ? `<div class="confirm">الملف فيه ${S.importData.length} رحلة.
@@ -318,7 +318,7 @@ function viewMore() {
     <label class="field">أحسب الحساب النهائي بـ
       <select data-act="baseCur">${opt(t.currencies, t.baseCurrency)}</select></label>
     ${rates ? `<div class="rates">${rates}</div>` : ''}
-    ${t.members.length ? `<div class="scroll"><table><thead><tr><th>الاسم</th><th>الرصيد بكل عملة</th><th>المجموع ${cur(t.baseCurrency)}</th></tr></thead><tbody>${stRows}</tbody></table></div>` : ''}
+    ${t.members.length ? `<div class="scroll"><table><thead><tr><th>الاسم</th><th>المجموع ${cur(t.baseCurrency)}</th><th>الرصيد بكل عملة</th></tr></thead><tbody>${stRows}</tbody></table></div>` : ''}
     <p class="hint">اكتب سعر كل عملة عند التسليم. «+» له، «−» عليه.</p>
 
     <h2>النسخ إلى GitHub</h2>
@@ -602,19 +602,21 @@ function openMemberMenu(id) {
 function openStatement(id) {
   const st = statement(T(), id);
   const curs = Object.keys(st);
+  const sign = (v) => (v < 0 ? '−' : '') + money(Math.abs(v));
   const body = curs.length ? curs.map((c) => {
     let bal = 0;
     const rows = st[c].map((r) => {
       bal += r.credit - r.debit;
-      return `<tr><td class="nowrap">${dateTime(r.at).slice(5)}</td><td>${esc(r.desc)}</td>
-        <td class="num neg">${r.debit ? money(r.debit) : ''}</td><td class="num pos">${r.credit ? money(r.credit) : ''}</td>
-        <td class="num">${bal < 0 ? '−' : ''}${money(Math.abs(bal))}</td></tr>`;
-    }).join('');
-    return `<h2>${cur(c)}</h2><div class="scroll"><table class="stmt">
-      <thead><tr><th>التاريخ</th><th>البيان</th><th>عليه</th><th>له</th><th>الرصيد</th></tr></thead>
-      <tbody>${rows}</tbody><tfoot><tr><th colspan="4">الرصيد النهائي</th>${balanceCell(bal)}</tr></tfoot></table></div>`;
+      return `<li class="st"><div class="grow">
+          <div class="st-title">${esc(r.title)}</div>
+          <div class="sub">${dateTime(r.at).slice(5)}${r.sub ? ' · ' + esc(r.sub) : ''}</div></div>
+        <div class="st-amt"><div class="num ${r.debit ? 'neg' : 'pos'}">${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}</div>
+          <div class="sub num">الرصيد ${sign(bal)}</div></div></li>`;
+    }).reverse().join('');
+    const fin = bal > 0 ? `<span class="pos">له ${money(bal)}</span>` : bal < 0 ? `<span class="neg">عليه ${money(-bal)}</span>` : 'صفر';
+    return `<div class="st-head"><span>${cur(c)}</span><b>${fin}</b></div><ul class="list">${rows}</ul>`;
   }).join('') : '<div class="empty">لا توجد حركة بعد.</div>';
-  showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2>${body}
+  showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2><p class="hint">الأحدث أولاً.</p>${body}
     <div class="bar"><button class="btn primary" data-act="mCopy" data-id="${esc(id)}">نسخ الحركة (واتساب)</button>
     <button class="btn" data-act="mMenu" data-id="${esc(id)}">رجوع</button></div>`);
 }
@@ -627,7 +629,7 @@ function statementText(id) {
     L.push('', `*${code(c)}*`);
     for (const r of st[c]) {
       bal += r.credit - r.debit;
-      L.push(`${dateTime(r.at).slice(5)} ${r.desc}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}`);
+      L.push(`• ${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}`);
     }
     L.push(`الرصيد: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'} ${code(c)}`);
   }
