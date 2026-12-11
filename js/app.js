@@ -10,6 +10,8 @@ const TYPES = {
   receipt: 'استلام',
   exchange: 'صرف عملة',
   transfer: 'نقل بين حسابين',
+  payout: 'دفع لفرد',
+  adv_return: 'إرجاع عُهدة',
   trust_in: 'أمانة مستلمة',
   trust_out: 'تسليم أمانة',
 };
@@ -103,9 +105,11 @@ function viewHome() {
       <div class="big ${x.total < 0 ? 'neg' : ''}">${money(x.total)}</div>
       <dl>
         <div><dt>المستلم</dt><dd>${money(x.received)}</dd></div>
-        <div><dt>المصروف</dt><dd>${money(x.spent)}</dd></div>
+        <div><dt>المصروف</dt><dd>${money(x.spent + (x.advSpent || 0))}</dd></div>
         ${x.exIn || x.exOut ? `<div><dt>صرف عملة</dt><dd>${ex >= 0 ? '+' : '−'}${money(Math.abs(ex))}</dd></div>` : ''}
+        ${x.paidOut ? `<div><dt>أُعطي للأفراد</dt><dd>${money(x.paidOut)}</dd></div>` : ''}
         ${x.trust ? `<div><dt>منها أمانات</dt><dd>${money(x.trust)}</dd></div>` : ''}
+        ${x.advHeld ? `<div><dt>وعند الأفراد عُهَد</dt><dd>${money(x.advHeld)}</dd></div>` : ''}
       </dl>
     </section>`;
   }).join('');
@@ -115,7 +119,8 @@ function viewHome() {
     <button class="btn" data-act="new" data-type="receipt">＋ استلام</button>
     <button class="btn" data-act="new" data-type="exchange">صرف عملة</button>
     <button class="btn" data-act="new" data-type="trust_in">أمانة</button>
-    <button class="btn span2" data-act="new" data-type="transfer">نقل من حساب إلى حساب</button>
+    <button class="btn" data-act="new" data-type="payout">دفع لفرد</button>
+    <button class="btn" data-act="new" data-type="transfer">نقل بين حسابين</button>
   </div>`;
 
   const pending = Object.values(r.trusts).filter((x) => x.remaining > 0);
@@ -124,6 +129,14 @@ function viewHome() {
       ${x.op.note ? `<div class="sub">${esc(x.op.note)}</div>` : ''}</div>
       <div class="num">${money(x.remaining)} ${cur(x.op.currency)}</div>
       <button class="btn sm" data-act="deliver" data-id="${esc(x.op.id)}">تسليم</button></li>`).join('')}</ul>` : '';
+
+  const advRows = [];
+  for (const m of t.members) for (const c in r.adv[m.id] || {}) if (r.adv[m.id][c]) advRows.push([m, c, r.adv[m.id][c]]);
+  const advHtml = advRows.length ? `<h2>عُهَد عند الأفراد</h2><ul class="list">${advRows.map(([m, c, v]) => `
+    <li class="row"><div class="grow"><b data-member="${esc(m.id)}">${esc(m.name)}</b></div>
+      <div class="num ${v < 0 ? 'neg' : ''}">${money(v)} ${cur(c)}</div>
+      ${v > 0 ? `<button class="btn sm" data-act="advReturn" data-id="${esc(m.id)}" data-c="${esc(c)}" data-v="${v}">إرجاع</button>` : ''}</li>`).join('')}</ul>
+    <p class="hint">حين يصرف منها: مصروف ← «دُفع من: عُهدة فلان».</p>` : '';
 
   const pendingSplit = r.pending.length ? `<h2>مصاريف لم تُقسَّم بعد</h2><ul class="list">${r.pending.map((op) => `
     <li class="row"><div class="grow"><b>${esc(op.desc || 'مصروف')}</b><span class="sub">${dateTime(op.at)}</span></div>
@@ -134,7 +147,7 @@ function viewHome() {
     ? `<div class="empty">ابدأ بإضافة أفراد العائلة.<button class="btn primary" data-act="tab" data-tab="people">إضافة الأفراد</button></div>`
     : '';
 
-  return `${cards}${actions}${empty}${pendingSplit}${trustsHtml}${membersTables(r)}
+  return `${cards}${actions}${empty}${pendingSplit}${advHtml}${trustsHtml}${membersTables(r)}
     ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
 }
 
@@ -144,20 +157,20 @@ function membersTables(r) {
   return paidTables(r) + r.used.map((c) => {
     const rows = t.members.filter((m) => r.mem[m.id] && r.mem[m.id][c]);
     if (!rows.length) return '';
-    const ex = r.hasExchange, tr = r.hasTransfer;
-    const sum = { shared: 0, personal: 0, total: 0, given: 0, exch: 0, moved: 0, balance: 0 };
+    const ex = r.hasExchange, tr = r.hasTransfer, tk = r.hasTaken;
+    const sum = { shared: 0, personal: 0, total: 0, given: 0, exch: 0, moved: 0, taken: 0, balance: 0 };
     const body = rows.map((m) => {
       const x = r.mem[m.id][c];
       for (const k in sum) sum[k] += x[k];
       return `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th>${balanceCell(x.balance)}<td class="num">${money(x.shared)}</td><td class="num">${money(x.personal)}</td>
         <td class="num">${money(x.total)}</td><td class="num">${money(x.given)}</td>
-        ${ex ? `<td class="num">${money(x.exch)}</td>` : ''}${tr ? `<td class="num">${money(x.moved)}</td>` : ''}</tr>`;
+        ${ex ? `<td class="num">${money(x.exch)}</td>` : ''}${tr ? `<td class="num">${money(x.moved)}</td>` : ''}${tk ? `<td class="num">${money(x.taken)}</td>` : ''}</tr>`;
     }).join('');
     return `<h2>حساب الأفراد ${cur(c)}</h2><div class="scroll"><table>
-      <thead><tr><th>الاسم</th><th>الرصيد</th><th>المشترك</th><th>الشخصي</th><th>المجموع</th><th>أعطاني</th>${ex ? '<th>صرف عملة</th>' : ''}${tr ? '<th>نقل</th>' : ''}</tr></thead>
+      <thead><tr><th>الاسم</th><th>الرصيد</th><th>المشترك</th><th>الشخصي</th><th>المجموع</th><th>أعطاني</th>${ex ? '<th>صرف عملة</th>' : ''}${tr ? '<th>نقل</th>' : ''}${tk ? '<th>أخذ</th>' : ''}</tr></thead>
       <tbody>${body}</tbody>
       <tfoot><tr><th>المجموع</th>${balanceCell(sum.balance)}<td class="num">${money(sum.shared)}</td><td class="num">${money(sum.personal)}</td>
-        <td class="num">${money(sum.total)}</td><td class="num">${money(sum.given)}</td>${ex ? `<td class="num">${money(sum.exch)}</td>` : ''}${tr ? `<td class="num">${money(sum.moved)}</td>` : ''}
+        <td class="num">${money(sum.total)}</td><td class="num">${money(sum.given)}</td>${ex ? `<td class="num">${money(sum.exch)}</td>` : ''}${tr ? `<td class="num">${money(sum.moved)}</td>` : ''}${tk ? `<td class="num">${money(sum.taken)}</td>` : ''}
         </tr></tfoot></table></div>`;
   }).join('');
 }
@@ -183,11 +196,14 @@ function paidTables(r) {
 
 function opLine(op, r) {
   switch (op.type) {
-    case 'expense': return { title: op.desc || 'مصروف', sub: `على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}`, amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
+    case 'expense': return { title: op.desc || 'مصروف', sub: `على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}${op.fromAdv ? ` · من عُهدة ${nameOf(op.fromAdv)}` : ''}`, amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
     case 'receipt': return { title: `من ${nameOf(op.from)}`, sub: op.note || 'استلام', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'exchange': return {
       title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
       sub: `لـ ${esc(targetLabel(op))}${op.note ? ' · ' + esc(op.note) : ''}`, amt: '', cls: '', raw: true };
+    case 'payout': return { title: op.purpose === 'advance' ? `عُهدة لـ ${nameOf(op.to)}` : `دفع لـ ${nameOf(op.to)}`,
+      sub: (op.purpose === 'advance' ? 'يصرفها على الرحلة' : 'من رصيده') + (op.note ? ' · ' + op.note : ''), amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
+    case 'adv_return': return { title: `إرجاع عُهدة من ${nameOf(op.from)}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'transfer': return { title: `من ${nameOf(op.from)} إلى ${nameOf(op.to)}`, sub: op.note || '', amt: `${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_in': return { title: `أمانة من ${op.from || '—'} إلى ${op.to || '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_out': {
@@ -367,7 +383,7 @@ function openSheet(type, op = null, extra = {}) {
       ${chips('tg', people, (id) => !all && op.ids.includes(id), true)}</div></div>`;
   };
   let body = '';
-  const needMembers = (['expense', 'receipt', 'exchange'].includes(type) && !t.members.length) || (type === 'transfer' && t.members.length < 2);
+  const needMembers = (['expense', 'receipt', 'exchange', 'payout', 'adv_return'].includes(type) && !t.members.length) || (type === 'transfer' && t.members.length < 2);
 
   if (needMembers) {
     body = `<div class="empty">${type === 'transfer' ? 'يلزم فردان على الأقل.' : 'أضف أفراد العائلة أولاً.'}</div>`;
@@ -380,7 +396,9 @@ function openSheet(type, op = null, extra = {}) {
       ${target()}
       <div id="customBox"></div>
       <div class="field">دُفع من<div class="chips wrap" role="radiogroup">
-        ${chips('paid', [['', 'نقود الرحلة'], ...people.map(([id, n]) => [id, 'جيب ' + n])], (id) => (op?.paidBy || '') === id)}</div></div>`;
+        ${chips('paid', [['', 'نقود الرحلة'], ...people.map(([id, n]) => [id, 'جيب ' + n]),
+          ...people.filter(([id]) => op?.fromAdv === id || Object.values(compute(t).adv[id] || {}).some((v) => v > 0)).map(([id, n]) => ['adv:' + id, 'عُهدة ' + n])],
+          (v) => (op?.fromAdv ? 'adv:' + op.fromAdv : op?.paidBy || '') === v)}</div></div>`;
   } else if (type === 'receipt') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
       <div class="field">ممّن<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
@@ -391,6 +409,16 @@ function openSheet(type, op = null, extra = {}) {
       ${amt('fTo', op?.toAmount, 'وأخذتُ')}${curRow('cur2', to0)}
       <p class="hint" id="rateHint"></p>
       ${target()}
+      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+  } else if (type === 'payout') {
+    body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
+      <div class="field">لمن<div class="chips wrap" role="radiogroup">${chips('to', people, (id) => op ? op.to === id : false)}</div></div>
+      <div class="field">الغرض<div class="chips wrap" role="radiogroup">${chips('purpose', [['personal', 'لمصاريفه الشخصية (من رصيده)'], ['advance', 'عُهدة يصرفها على الرحلة']],
+        (v) => v === (op?.purpose || 'personal'))}</div></div>
+      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+  } else if (type === 'adv_return') {
+    body = `${amt('fAmount', op?.amount ?? extra.amount)}${curRow('cur', op?.currency || extra.currency || c0)}
+      <div class="field">من<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
   } else if (type === 'transfer') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
@@ -434,7 +462,8 @@ function openSheet(type, op = null, extra = {}) {
       sheetEl.querySelector('[data-chip="all"]').setAttribute('aria-pressed', 'false');
       pick('tg').setAttribute('aria-pressed', 'true');
     }
-    if ((type === 'receipt' || type === 'transfer') && pick('from')) pick('from').setAttribute('aria-pressed', 'true');
+    if (['receipt', 'transfer', 'adv_return'].includes(type) && pick('from')) pick('from').setAttribute('aria-pressed', 'true');
+    if (type === 'payout' && pick('to')) pick('to').setAttribute('aria-pressed', 'true');
   }
   updateRateHint();
   renderCustom();
@@ -496,9 +525,16 @@ function submitSheet() {
       if (!currency) return err('اختر العملة');
       t.last[type] = currency;
       if (type === 'expense') {
-        const [paidBy] = pressedVals('paid');
+        const [paidSel = ''] = pressedVals('paid');
+        const fromAdv = paidSel.startsWith('adv:') ? paidSel.slice(4) : '';
+        const paidBy = fromAdv ? '' : paidSel;
+        if (fromAdv) {
+          const have = (compute(t).adv[fromAdv] || {})[currency] || 0;
+          const mine = op && op.fromAdv === fromAdv && op.currency === currency ? toC(op.amount) : 0;
+          if (toC(amount) > have + mine) return err(`عُهدة ${nameOf(fromAdv)} بـ ${code(currency)} لا تكفي (الباقي ${money(have + mine)})`);
+        }
         const [split] = pressedVals('split');
-        data = { amount, currency, desc: val('fDesc'), paidBy: paidBy || '', custom: null };
+        data = { amount, currency, desc: val('fDesc'), paidBy, fromAdv, custom: null };
         if (split === 'later') {
           Object.assign(data, { mode: 'later', ids: [] });
         } else {
@@ -529,6 +565,17 @@ function submitSheet() {
       } else if (type === 'receipt') {
         const [from] = pressedVals('from');
         if (!from) return err('اختر ممّن استلمت');
+        data = { amount, currency, from, note: val('fNote') };
+      } else if (type === 'payout') {
+        const [to] = pressedVals('to'), [purpose] = pressedVals('purpose');
+        if (!to) return err('اختر لمن');
+        data = { amount, currency, to, purpose, note: val('fNote') };
+      } else if (type === 'adv_return') {
+        const [from] = pressedVals('from');
+        if (!from) return err('اختر من أرجعها');
+        const have = (compute(t).adv[from] || {})[currency] || 0;
+        const mine = op && op.from === from && op.currency === currency ? toC(op.amount) : 0;
+        if (toC(amount) > have + mine) return err(`أكثر من عُهدته بـ ${code(currency)} (الباقي ${money(have + mine)})`);
         data = { amount, currency, from, note: val('fNote') };
       } else if (type === 'transfer') {
         const [from] = pressedVals('from'), [to] = pressedVals('to');
@@ -594,6 +641,7 @@ function openMemberMenu(id) {
     <button class="btn primary" data-act="mStmt" data-id="${esc(id)}">حركة الحساب</button>
     <button class="btn" data-act="mNew" data-type="receipt" data-id="${esc(id)}">استلام من ${name}</button>
     <button class="btn" data-act="mNew" data-type="expense" data-id="${esc(id)}">مصروف شخصي على ${name}</button>
+    <button class="btn" data-act="mNew" data-type="payout" data-id="${esc(id)}">دفع لـ ${name}</button>
     <button class="btn" data-act="mNew" data-type="transfer" data-id="${esc(id)}">نقل من حساب ${name}</button>
     <button class="btn" data-act="mEdit" data-id="${esc(id)}">تعديل الاسم</button>
     <button class="btn" data-act="closeSheet">إغلاق</button></div>`);
@@ -710,7 +758,7 @@ function summaryText() {
   L.push('💰 في يدي:');
   for (const c of r.used) {
     const x = r.cash[c];
-    L.push(`• ${money(x.total)} ${code(c)}${x.trust ? ` (منها أمانات ${money(x.trust)})` : ''} — مستلم ${money(x.received)}، مصروف ${money(x.spent)}${x.exIn || x.exOut ? `، صرف عملة ${x.exIn - x.exOut >= 0 ? '+' : '−'}${money(Math.abs(x.exIn - x.exOut))}` : ''}`);
+    L.push(`• ${money(x.total)} ${code(c)}${x.trust ? ` (منها أمانات ${money(x.trust)})` : ''} — مستلم ${money(x.received)}، مصروف ${money(x.spent + (x.advSpent || 0))}${x.exIn || x.exOut ? `، صرف عملة ${x.exIn - x.exOut >= 0 ? '+' : '−'}${money(Math.abs(x.exIn - x.exOut))}` : ''}`);
   }
   L.push('', '👥 حساب الأفراد:');
   for (const m of t.members) {
@@ -719,7 +767,7 @@ function summaryText() {
     L.push(`*${m.name}*`);
     for (const [c, x] of cs) {
       const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
-      L.push(`  ${code(c)}: مشترك ${money(x.shared)}، شخصي ${money(x.personal)}، أعطى ${money(x.given)}${x.exch ? `، صرف ${money(x.exch)}` : ''}${x.moved ? `، نقل ${money(x.moved)}` : ''} ← ${bal}`);
+      L.push(`  ${code(c)}: مشترك ${money(x.shared)}، شخصي ${money(x.personal)}، أعطى ${money(x.given)}${x.taken ? `، أخذ ${money(x.taken)}` : ''}${x.exch ? `، صرف ${money(x.exch)}` : ''}${x.moved ? `، نقل ${money(x.moved)}` : ''} ← ${bal}`);
     }
   }
   const st = settle(t, r);
@@ -736,6 +784,9 @@ function summaryText() {
     L.push('', `🏪 ما دفعه ${payer.name} من جيبه:`);
     for (const c in byCur) for (const id in byCur[c]) L.push(`• عن ${nameOf(id)}: ${money(byCur[c][id])} ${code(c)}`);
   }
+  const advL = [];
+  for (const m of t.members) for (const c in r.adv[m.id] || {}) if (r.adv[m.id][c]) advL.push(`• ${m.name}: ${money(r.adv[m.id][c])} ${code(c)}`);
+  if (advL.length) L.push('', '👛 عُهَد عند الأفراد:', ...advL);
   if (r.pending.length) {
     L.push('', '⏳ لم تُقسَّم بعد:');
     for (const op of r.pending) L.push(`• ${op.desc || 'مصروف'}: ${money(toC(op.amount))} ${code(op.currency)}`);
@@ -759,6 +810,8 @@ function csvText() {
     if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), '']);
     if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, isoCode(o.fromCurrency), '', targetLabel(o), o.toAmount, isoCode(o.toCurrency)]);
     if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), o.from, o.to]);
+    if (o.type === 'payout') rows.push([dateTime(o.at), TYPES[o.type] + (o.purpose === 'advance' ? ' (عُهدة)' : ''), o.note, o.amount, isoCode(o.currency), '', nameOf(o.to)]);
+    if (o.type === 'adv_return') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), '']);
     if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), nameOf(o.to)]);
     if (o.type === 'trust_out') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(tr ? tr.op.currency : o.currency), tr ? tr.op.from : '', tr ? tr.op.to : '']);
   }
@@ -804,6 +857,7 @@ main.addEventListener('click', async (e) => {
     case 'tab': S.tab = b.dataset.tab; break;
     case 'new': openSheet(b.dataset.type); return;
     case 'deliver': openSheet('trust_out', null, { trustId: id }); return;
+    case 'advReturn': openSheet('adv_return', null, { member: id, currency: b.dataset.c, amount: Number(b.dataset.v) / 100 }); return;
     case 'filter': S.filter = b.dataset.f; break;
     case 'toggleOp': S.open = S.open === id ? null : id; S.confirm = null; break;
     case 'editOp': {

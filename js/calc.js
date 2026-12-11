@@ -22,8 +22,8 @@ export function split(cents, ids, seed = 0) {
 }
 const seedOf = (op) => Math.trunc((op.at || 0) / 1000);
 
-const emptyCash = () => ({ received: 0, spent: 0, exIn: 0, exOut: 0, trustIn: 0, trustOut: 0 });
-const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0, moved: 0 });
+const emptyCash = () => ({ received: 0, spent: 0, exIn: 0, exOut: 0, trustIn: 0, trustOut: 0, paidOut: 0, advOut: 0, advIn: 0, advSpent: 0 });
+const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0, moved: 0, taken: 0 });
 
 // «الكل» = الأفراد المشاركون في المصاريف المشتركة فقط (shares !== false).
 // يُحسب في كل مرة، فتغيير المشاركين يُصحّح العمليات السابقة أيضاً.
@@ -66,6 +66,8 @@ export function compute(trip) {
   const trusts = {}; // الأمانات: id → {op, delivered}
   const paid = {};   // ما دفعه فرد من جيبه عن الآخرين: paid[الدافع][عملة][فرد]
   const pending = []; // مصاريف لم تُقسَّم بعد
+  const adv = {};     // العُهَد: adv[فرد][عملة] = ما بقي معه من مال الرحلة
+  const A = (id, c) => { (adv[id] ??= {})[c] ??= 0; return adv[id]; };
   const C = (c) => (cash[c] ??= emptyCash());
   const M = (id, c) => ((mem[id] ??= {})[c] ??= emptyMem());
   for (const m of trip.members) mem[m.id] = {};
@@ -79,6 +81,18 @@ export function compute(trip) {
 
   for (const op of trip.ops) {
     switch (op.type) {
+      case 'payout': { // دفع لفرد: لمصاريفه (من رصيده) أو عُهدة يصرفها على الرحلة
+        const a = toC(op.amount);
+        if (op.purpose === 'advance') { C(op.currency).advOut += a; A(op.to, op.currency)[op.currency] += a; }
+        else { C(op.currency).paidOut += a; M(op.to, op.currency).taken += a; }
+        break;
+      }
+      case 'adv_return': { // إرجاع ما بقي من العُهدة
+        const a = toC(op.amount);
+        C(op.currency).advIn += a;
+        A(op.from, op.currency)[op.currency] -= a;
+        break;
+      }
       case 'receipt': {
         const a = toC(op.amount);
         C(op.currency).received += a;
@@ -88,7 +102,9 @@ export function compute(trip) {
       case 'expense': {
         const a = toC(op.amount);
         // دفعه فرد من جيبه: لا يخرج من النقد في يدي، ويُحسب له كأنه أعطاني المبلغ
-        C(op.currency).spent += op.paidBy ? 0 : a;
+        // من عُهدة فرد: لا يخرج من يدي الآن (خرج حين أعطيته العُهدة)، وتنقص عُهدته
+        if (op.fromAdv) { C(op.currency).advSpent += a; A(op.fromAdv, op.currency)[op.currency] -= a; }
+        else C(op.currency).spent += op.paidBy ? 0 : a;
         if (op.paidBy) M(op.paidBy, op.currency).given += a;
         const sh = sharesOf(trip, op);
         if (op.mode === 'later') pending.push(op);
@@ -129,7 +145,7 @@ export function compute(trip) {
 
   for (const c in cash) {
     const x = cash[c];
-    x.trip = x.received - x.spent + x.exIn - x.exOut;
+    x.trip = x.received - x.spent + x.exIn - x.exOut - x.paidOut - x.advOut + x.advIn;
     x.trust = x.trustIn - x.trustOut;
     x.total = x.trip + x.trust;
   }
@@ -137,7 +153,7 @@ export function compute(trip) {
     for (const c in mem[id]) {
       const x = mem[id][c];
       x.total = x.shared + x.personal;
-      x.balance = x.given + x.exch + x.moved - x.total; // موجب = له، سالب = عليه
+      x.balance = x.given + x.exch + x.moved - x.total - x.taken; // موجب = له، سالب = عليه
     }
   }
   for (const id in trusts) {
@@ -150,7 +166,10 @@ export function compute(trip) {
   const used = trip.currencies.filter((c) => cash[c]);
   for (const c in cash) if (!used.includes(c)) used.push(c);
 
-  return { cash, mem, trusts, paid, pending, used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer') };
+  // مجموع العُهَد الباقية عند الأفراد لكل عملة
+  for (const id in adv) for (const c in adv[id]) { C(c).advHeld = (C(c).advHeld || 0) + adv[id][c]; }
+
+  return { cash, mem, trusts, paid, pending, adv, hasTaken: trip.ops.some((o) => o.type === 'payout' && o.purpose !== 'advance'), used, hasExchange: trip.ops.some((o) => o.type === 'exchange'), hasTransfer: trip.ops.some((o) => o.type === 'transfer') };
 }
 
 // التسوية: رصيد كل فرد بعملة واحدة حسب الأسعار المكتوبة. يرجع null إن نقص سعر.
@@ -174,7 +193,7 @@ export function settle(trip, res) {
 
 // هل للفرد أي عملية؟ (لمنع حذفه)
 export function memberUsed(trip, id) {
-  return trip.ops.some((o) => o.from === id || o.paidBy === id || (o.type === 'transfer' && o.to === id) || (o.ids && idsOf(trip, o).includes(id)));
+  return trip.ops.some((o) => o.from === id || o.paidBy === id || o.fromAdv === id || (o.type === 'payout' && o.to === id) || (o.type === 'transfer' && o.to === id) || (o.ids && idsOf(trip, o).includes(id)));
 }
 
 export function currencyUsed(trip, c) {
@@ -212,6 +231,7 @@ export function statement(trip, id) {
         add(op.toCurrency, op.at, ...pick(op.note, `صرف من ${code(op.fromCurrency)}`, ''), 0, st[id]);
       }
     }
+    if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) add(op.currency, op.at, ...pick(op.note, 'أخذ', ''), toC(op.amount), 0);
     if (op.type === 'transfer') {
       if (op.from === id) add(op.currency, op.at, ...pick(op.note, 'نقل إلى ' + name(op.to), ''), toC(op.amount), 0);
       if (op.to === id) add(op.currency, op.at, ...pick(op.note, 'نقل من ' + name(op.from), ''), 0, toC(op.amount));
