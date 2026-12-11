@@ -132,7 +132,7 @@ function setupLock() {
       setTimeout(() => { sel.disabled = false; }, 1200);
       if (!S.lock) return;
       if (S.unlocked) { lockNow(); toast('تم'); } else openPin();
-    }, 2000);
+    }, 800);
   });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => head.addEventListener(ev, cancel));
   head.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -674,7 +674,7 @@ function viewMore() {
       placeholder="${S.lock ? 'رمز جديد (لتغييره)' : 'رمز من 4 أرقام أو أكثر'}"><button class="btn primary">حفظ</button></form>
     ${S.lock ? '<button class="btn danger-o" data-act="pinOff">إلغاء الحماية</button>' : ''}
     <p class="hint">${S.lock ? 'الحماية مفعّلة.' : 'غير مفعّلة.'} حين تُفعَّل تُخفى أرصدة الأفراد وحركاتهم والتسوية والنسخ دون أي علامة.
-      للإظهار أو الإخفاء: اضغط مطوّلاً ثانيتين على اسم الرحلة في الأعلى ثم اكتب الرمز. تعود مخفية بعد 5 دقائق خارج البرنامج.</p>
+      للإظهار أو الإخفاء: اضغط مطوّلاً على اسم الرحلة في الأعلى ثم اكتب الرمز. تعود مخفية بعد 5 دقائق خارج البرنامج.</p>
 
     <h2>النسخ الاحتياطي</h2>
     <div class="actions">
