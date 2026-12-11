@@ -207,3 +207,13 @@ input.amount { font-size: 28px; font-weight: 700; direction: ltr; text-align: ri
 .toast.show { opacity: 1; }
 .update { background: var(--accent); color: #111; padding: 8px 16px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .update[hidden] { display: none; }
+
+/* البحث والتصفية في «العمليات» */
+.search { display: flex; gap: 8px; margin-bottom: 8px; }
+.search input { flex: 1; min-width: 0; min-height: 44px; }
+.filters { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; }
+.filters .flabel { font-size: .85em; opacity: .7; margin: 6px 0 2px; }
+.filters .chips.wrap { flex-wrap: wrap; }
+.filters .btn.sm { margin-top: 8px; }
+.fsum { font-size: .9em; opacity: .85; margin: 4px 2px 8px; }
+.chip[aria-pressed="true"] .cur { color: inherit; }

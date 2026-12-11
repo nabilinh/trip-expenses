@@ -192,8 +192,13 @@ export function settle(trip, res) {
 }
 
 // هل للفرد أي عملية؟ (لمنع حذفه)
+// هل للفرد علاقة بهذه العملية (دافع، مستلم، مستفيد، صاحب عُهدة...)
+export function opInvolves(trip, o, id) {
+  return o.from === id || o.paidBy === id || o.fromAdv === id || (o.type === 'payout' && o.to === id) || (o.type === 'transfer' && o.to === id) || ((o.ids || o.mode) && idsOf(trip, o).includes(id));
+}
+
 export function memberUsed(trip, id) {
-  return trip.ops.some((o) => o.from === id || o.paidBy === id || o.fromAdv === id || (o.type === 'payout' && o.to === id) || (o.type === 'transfer' && o.to === id) || (o.ids && idsOf(trip, o).includes(id)));
+  return trip.ops.some((o) => opInvolves(trip, o, id));
 }
 
 export function currencyUsed(trip, c) {

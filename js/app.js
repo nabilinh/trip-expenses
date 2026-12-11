@@ -1,6 +1,6 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
-import { compute, settle, memberUsed, currencyUsed, toC, sharers, statement } from './calc.js';
+import { compute, settle, memberUsed, opInvolves, currencyUsed, toC, sharers, statement } from './calc.js';
 import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode, localInput, fromLocalInput } from './util.js';
 import * as sync from './sync.js';
 
@@ -19,6 +19,7 @@ const TYPES = {
 
 const S = {
   trips: [], trip: null, tab: 'home', filter: 'all',
+  q: '', fCur: '', fMem: '', fDays: '', showF: false, // البحث والتصفية في «العمليات»
   open: null,     // العملية المفتوحة في القائمة
   confirm: null,  // ما ينتظر تأكيد الحذف
   edit: null,     // ما يُعدَّل داخل الصفحة (اسم فرد/رحلة)
@@ -230,14 +231,76 @@ function opLine(op, r) {
   return { title: '?', sub: '', amt: '' };
 }
 
+// ---------- البحث والتصفية ----------
+const norm = (x) => String(x || '').toLowerCase()
+  .replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+  .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬]/g, '');
+const stripTags = (h) => String(h).replace(/<[^>]*>/g, ' ');
+const opCurs = (op, r) => op.type === 'exchange' ? [op.fromCurrency, op.toCurrency]
+  : op.type === 'trust_out' && r.trusts[op.trustId] ? [r.trusts[op.trustId].op.currency] : [op.currency];
+function opText(op, r) {
+  const l = opLine(op, r);
+  const t = T();
+  const names = t.members.filter((m) => opInvolves(t, op, m.id)).map((m) => m.name);
+  const amts = [op.amount, op.fromAmount, op.toAmount, op.counted, op.common, ...Object.values(op.custom || {})]
+    .filter((v) => v != null).map((v) => Math.round(Number(v)));
+  return norm([TYPES[op.type], l.title, stripTags(l.sub), op.desc, op.note, ...Object.values(op.notes || {}),
+    op.from, op.to, ...names, ...opCurs(op, r).map(isoCode), ...amts, dateTime(op.at)].join(' '));
+}
+const DAYS = [['', 'كل الأيام'], ['0', 'اليوم'], ['1', 'أمس'], ['3', 'آخر 3 أيام'], ['7', 'آخر أسبوع']];
+function inPeriod(at) {
+  if (S.fDays === '') return true;
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const n = Number(S.fDays);
+  if (n === 1) return at >= d0.getTime() - 864e5 && at < d0.getTime();
+  return at >= d0.getTime() - (n ? (n - 1) : 0) * 864e5;
+}
+const filtersOn = () => S.filter !== 'all' || S.fCur || S.fMem || S.fDays !== '';
+function filteredOps(r) {
+  const t = T();
+  const words = norm(S.q).split(/\s+/).filter(Boolean);
+  return [...t.ops].sort((a, b) => b.at - a.at).filter((o) =>
+    (S.filter === 'all' || o.type === S.filter)
+    && (!S.fCur || opCurs(o, r).includes(S.fCur))
+    && (!S.fMem || opInvolves(t, o, S.fMem))
+    && inPeriod(o.at)
+    && (!words.length || ((txt) => words.every((w) => txt.includes(w)))(opText(o, r))));
+}
+
 function viewOps() {
   const t = T();
-  const r = compute(t);
-  const ops = [...t.ops].sort((a, b) => b.at - a.at).filter((o) => S.filter === 'all' || o.type === S.filter);
-  const filters = [['all', 'الكل'], ...Object.entries(TYPES)].map(([k, v]) =>
-    `<button class="chip" data-act="filter" data-f="${k}" aria-pressed="${S.filter === k}">${v}</button>`).join('');
   if (!t.ops.length) return `<div class="empty">لا توجد عمليات بعد.<button class="btn primary" data-act="new" data-type="expense">＋ مصروف</button></div>`;
-  return `<div class="chips scroll">${filters}</div><ul class="list ops">${ops.map((op) => {
+  const chip = (act, k, v, on) => `<button class="chip" data-act="${act}" data-f="${esc(k)}" aria-pressed="${on}">${v}</button>`;
+  const types = [['all', 'الكل'], ...Object.entries(TYPES)].filter(([k]) => k === 'all' || t.ops.some((o) => o.type === k));
+  const curs = t.currencies.filter((c) => currencyUsed(t, c));
+  const n = [S.filter !== 'all', S.fCur, S.fMem, S.fDays !== ''].filter(Boolean).length;
+  return `<div class="search">
+      <input id="q" type="search" placeholder="🔍 بحث: وصف، ملاحظة، اسم، مبلغ..." value="${esc(S.q)}" autocomplete="off" enterkeyhint="search">
+      <button class="btn ${n ? 'primary' : ''}" data-act="showF" aria-pressed="${S.showF}">تصفية${n ? ` (${n})` : ''}</button>
+    </div>
+    <div class="filters" ${S.showF ? '' : 'hidden'}>
+      <div class="flabel">النوع</div><div class="chips wrap">${types.map(([k, v]) => chip('filter', k, v, S.filter === k)).join('')}</div>
+      ${curs.length > 1 ? `<div class="flabel">العملة</div><div class="chips wrap">${chip('fCur', '', 'الكل', !S.fCur)}${curs.map((c) => chip('fCur', c, cur(c), S.fCur === c)).join('')}</div>` : ''}
+      <div class="flabel">الفرد</div><div class="chips wrap">${chip('fMem', '', 'الكل', !S.fMem)}${t.members.map((m) => chip('fMem', m.id, esc(m.name), S.fMem === m.id)).join('')}</div>
+      <div class="flabel">الفترة</div><div class="chips wrap">${DAYS.map(([k, v]) => chip('fDays', k, v, S.fDays === k)).join('')}</div>
+      ${n ? '<button class="btn sm" data-act="clearF">مسح التصفية</button>' : ''}
+    </div>
+    <div id="opsList">${opsListHtml()}</div>`;
+}
+
+function opsListHtml() {
+  const t = T();
+  const r = compute(t);
+  const ops = filteredOps(r);
+  let head = '';
+  if (S.q.trim() || filtersOn()) {
+    const tot = {};
+    for (const o of ops) if (o.type === 'expense') tot[o.currency] = (tot[o.currency] || 0) + toC(o.amount);
+    const sums = Object.entries(tot).map(([c, v]) => `<b class="num">${money(v)}</b> ${cur(c)}`).join(' · ');
+    head = `<div class="fsum">${ops.length} عملية${sums ? ` · المصاريف: ${sums}` : ''}</div>`;
+  }
+  if (!ops.length) return head + '<div class="empty">لا نتائج.</div>';
+  return head + `<ul class="list ops">${ops.map((op) => {
     const l = opLine(op, r);
     const isOpen = S.open === op.id;
     let extra = '';
@@ -936,6 +999,11 @@ main.addEventListener('click', async (e) => {
     }
     case 'advReturn': openSheet('adv_return', null, { member: id, currency: b.dataset.c, amount: Number(b.dataset.v) / 100 }); return;
     case 'filter': S.filter = b.dataset.f; break;
+    case 'fCur': S.fCur = b.dataset.f; break;
+    case 'fMem': S.fMem = b.dataset.f; break;
+    case 'fDays': S.fDays = b.dataset.f; break;
+    case 'showF': S.showF = !S.showF; break;
+    case 'clearF': S.filter = 'all'; S.fCur = ''; S.fMem = ''; S.fDays = ''; break;
     case 'toggleOp': S.open = S.open === id ? null : id; S.confirm = null; break;
     case 'editOp': {
       const op = t.ops.find((o) => o.id === id);
@@ -1023,6 +1091,13 @@ main.addEventListener('click', async (e) => {
     default: return;
   }
   render();
+});
+
+main.addEventListener('input', (e) => {
+  if (e.target.id !== 'q') return;
+  S.q = e.target.value; S.open = null; S.confirm = null;
+  const box = $('#opsList');
+  if (box) box.innerHTML = opsListHtml();
 });
 
 main.addEventListener('change', async (e) => {
