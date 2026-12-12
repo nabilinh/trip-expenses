@@ -13,6 +13,7 @@ const TYPES = {
   transfer: 'نقل بين حسابين',
   payout: 'دفع لفرد',
   adv_return: 'إرجاع عُهدة',
+  convert: 'تحويل رصيد',
   count: 'جرد النقد',
   settle: 'تسوية',
   trust_in: 'أمانة مستلمة',
@@ -248,7 +249,8 @@ function viewHome() {
     <button class="btn" data-act="new" data-type="trust_in">أمانة</button>
     <button class="btn" data-act="new" data-type="payout">دفع لفرد</button>
     <button class="btn" data-act="new" data-type="transfer">نقل بين حسابين</button>
-    <button class="btn span2" data-act="count">جرد النقد</button>
+    <button class="btn" data-act="new" data-type="convert">تحويل رصيد</button>
+    <button class="btn" data-act="count">جرد النقد</button>
   </div>`;
 
   const pending = Object.values(r.trusts).filter((x) => x.remaining > 0);
@@ -418,12 +420,14 @@ function opLine(op, r) {
       title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
       sub: `${r.pot && r.pot.pot.has(op.id) ? 'خزنة الرحلة' : 'لـ ' + esc(targetLabel(op))}${op.note ? ' · ' + esc(op.note) : ''}`, amt: '', cls: '', raw: true };
     case 'payout': return { title: op.purpose === 'advance' ? `عُهدة لـ ${nameOf(op.to)}` : `دفع لـ ${nameOf(op.to)}`,
-      sub: (op.purpose === 'advance' ? 'يصرفها على الرحلة' : 'من رصيده') + (op.note ? ' · ' + op.note : ''), amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
+      sub: (op.purpose === 'advance' ? 'يصرفها على الرحلة' : op.dCur ? `من رصيده ${money(toC(op.dAmount))} ${code(op.dCur)}` : 'من رصيده') + (op.note ? ' · ' + op.note : ''), amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
     case 'count': {
       const d = toC(op.counted) - toC(op.expected);
       return { title: `جرد ${code(op.currency)}`, sub: `الموجود ${money(toC(op.counted))}`,
         amt: d ? `${d > 0 ? 'زائد' : 'ناقص'} ${money(Math.abs(d))}` : 'مطابق ✓', cls: d ? 'neg' : 'pos' };
     }
+    case 'convert': return { title: `تحويل رصيد ${nameOf(op.from)}`,
+      sub: `${money(toC(op.fromAmount))} ${code(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${code(op.toCurrency)}${op.note ? ' · ' + op.note : ''}`, amt: '', cls: 'muted' };
     case 'adv_return': return { title: `إرجاع عُهدة من ${nameOf(op.from)}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'transfer': return { title: `من ${nameOf(op.from)} إلى ${nameOf(op.to)}`, sub: op.note || '', amt: `${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_in': return { title: `أمانة من ${op.from || '—'} إلى ${op.to || '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
@@ -476,7 +480,7 @@ const norm = (x) => String(x || '').toLowerCase()
   .replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
   .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬]/g, '');
 const stripTags = (h) => String(h).replace(/<[^>]*>/g, ' ');
-const opCurs = (op, r) => op.type === 'exchange' ? [op.fromCurrency, op.toCurrency]
+const opCurs = (op, r) => op.type === 'exchange' || op.type === 'convert' ? [op.fromCurrency, op.toCurrency]
   : op.type === 'trust_out' && r.trusts[op.trustId] ? [r.trusts[op.trustId].op.currency] : [op.currency];
 function opText(op, r) {
   const l = opLine(op, r);
@@ -736,7 +740,7 @@ function openSheet(type, op = null, extra = {}) {
       ${chips('tg', people, (id) => !all && op.ids.includes(id), true)}</div></div>`;
   };
   let body = '';
-  const needMembers = (['expense', 'receipt', 'exchange', 'payout', 'adv_return'].includes(type) && !t.members.length) || (type === 'transfer' && t.members.length < 2);
+  const needMembers = (['expense', 'receipt', 'exchange', 'payout', 'adv_return', 'convert'].includes(type) && !t.members.length) || (type === 'transfer' && t.members.length < 2);
 
   if (needMembers) {
     body = `<div class="empty">${type === 'transfer' ? 'يلزم فردان على الأقل.' : 'أضف أفراد العائلة أولاً.'}</div>`;
@@ -774,7 +778,17 @@ function openSheet(type, op = null, extra = {}) {
       <div class="field">لمن<div class="chips wrap" role="radiogroup">${chips('to', people, (id) => op ? op.to === id : false)}</div></div>
       <div class="field">الغرض<div class="chips wrap" role="radiogroup">${chips('purpose', [['personal', 'لمصاريفه الشخصية (من رصيده)'], ['advance', 'عُهدة يصرفها على الرحلة']],
         (v) => v === (op?.purpose || 'personal'))}</div></div>
+      <div id="dedBox"></div>
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+  } else if (type === 'convert') {
+    const f0 = op ? op.fromCurrency : (extra.currency || t.acct || t.defaultCurrency);
+    const t0 = op ? op.toCurrency : (t.last.convertTo || t.currencies.find((c) => c !== f0));
+    body = `<div class="field">رصيد من<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
+      ${amt('fFrom', op?.fromAmount, 'يُخصم من رصيده')}${curRow('cur', f0)}
+      ${amt('fTo', op?.toAmount, 'ويُضاف إلى رصيده')}${curRow('cur2', t0)}
+      <p class="hint" id="rateHint"></p><p class="hint" id="cvHint"></p>
+      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>
+      <p class="hint">يتحوّل رصيده من عملة إلى أخرى بالسعر الذي تكتبه. «في يدي» لا يتغيّر؛ يأخذ المبلغ لاحقاً بـ«دفع لفرد».</p>`;
   } else if (type === 'adv_return') {
     body = `${amt('fAmount', op?.amount ?? extra.amount)}${curRow('cur', op?.currency || extra.currency || c0)}
       <div class="field">من<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
@@ -824,10 +838,12 @@ function openSheet(type, op = null, extra = {}) {
       sheetEl.querySelector('[data-chip="all"]').setAttribute('aria-pressed', 'false');
       pick('tg').setAttribute('aria-pressed', 'true');
     }
-    if (['receipt', 'transfer', 'adv_return'].includes(type) && pick('from')) pick('from').setAttribute('aria-pressed', 'true');
+    if (['receipt', 'transfer', 'adv_return', 'convert'].includes(type) && pick('from')) pick('from').setAttribute('aria-pressed', 'true');
     if (type === 'payout' && pick('to')) pick('to').setAttribute('aria-pressed', 'true');
   }
   updateRateHint();
+  renderDeduct();
+  cvHint();
   renderCustom();
   renderExCustom();
   const first = $('.amount', sheetEl);
@@ -850,7 +866,51 @@ function updateRateHint() {
   if (!h) return;
   const f = parseAmount($('#fFrom', sheetEl).value), to = parseAmount($('#fTo', sheetEl).value);
   const [a] = pressedVals('cur'), [b] = pressedVals('cur2');
-  h.textContent = f > 0 && to > 0 ? `السعر: 1 ${code(a)} = ${+(to / f).toFixed(4)} ${code(b)}` : '';
+  if (!(f > 0 && to > 0)) { h.textContent = ''; return; }
+  h.textContent = to >= f ? `السعر: 1 ${code(a)} = ${+(to / f).toFixed(4)} ${code(b)}` : `السعر: 1 ${code(b)} = ${+(f / to).toFixed(4)} ${code(a)}`;
+}
+
+// «دفع لفرد»: من أي رصيد يُخصم؟ بنفس العملة، أو بعملة أخرى بمبلغ تكتبه (مقترح بسعر الشراء)
+function suggestDeduct(amount, c, dc) {
+  const r = compute(T());
+  const rate = r.pot.rate, acct = r.pot.acct;
+  if (!(amount > 0)) return '';
+  let v = null;
+  if (dc === acct && rate[c]) v = amount * rate[c];
+  else if (c === acct && rate[dc]) v = amount / rate[dc];
+  else if (rate[c] && rate[dc]) v = (amount * rate[c]) / rate[dc];
+  return v == null ? '' : String(Math.round(v));
+}
+function renderDeduct() {
+  const box = $('#dedBox', sheetEl);
+  if (!box) return;
+  const [mid] = pressedVals('to'), [purpose] = pressedVals('purpose'), [c] = pressedVals('cur');
+  if (!mid || purpose === 'advance' || !c) { box.innerHTML = ''; return; }
+  const op = S.sheet.op;
+  const bal = compute(T()).mem[mid] || {};
+  const prev = pressedVals('dcur')[0];
+  const r0 = compute(T());
+  const legacy = op && op.to === mid && !op.dv && !op.dCur && r0.pot.rate[op.currency]; // قديم: كان يُخصم بسعر الشراء
+  let dc = prev || (op && op.to === mid ? (legacy ? r0.pot.acct : op.dCur || op.currency) : null);
+  if (!dc) {
+    const pos = Object.entries(bal).filter(([, x]) => x.balance > 0).sort((a, b) => b[1].balance - a[1].balance);
+    dc = (bal[c] && bal[c].balance > 0) || !pos.length ? c : pos[0][0];
+  }
+  const oldA = $('#dAmt', sheetEl);
+  const touched = oldA && oldA.dataset.touched;
+  const amount = parseAmount($('#fAmount', sheetEl).value);
+  const aVal = touched ? oldA.value : (op && op.dCur === dc && op.to === mid ? op.dAmount : suggestDeduct(amount, c, dc));
+  const balTxt = Object.entries(bal).filter(([, x]) => x.balance).map(([k, x]) => `${x.balance > 0 ? 'له' : 'عليه'} ${money(Math.abs(x.balance))} ${code(k)}`).join('، ') || 'صفر';
+  box.innerHTML = `<div class="field">يُخصم من رصيده بـ<div class="chips wrap" role="radiogroup">${chips('dcur', T().currencies.map((x) => [x, code(x)]), (x) => x === dc)}</div>
+    ${dc !== c ? `<label class="crow"><span>المبلغ بـ ${esc(code(dc))}</span><input id="dAmt" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(aVal ?? '')}" ${touched ? 'data-touched="1"' : ''}></label>` : ''}
+    <p class="hint">رصيده: ${esc(balTxt)}${dc !== c ? ' — المقترح بسعر الشراء، ويمكنك تغييره.' : ''}</p></div>`;
+}
+function cvHint() {
+  const h = $('#cvHint', sheetEl);
+  if (!h) return;
+  const [mid] = pressedVals('from'), [c] = pressedVals('cur');
+  const x = mid && c ? (compute(T()).mem[mid] || {})[c] : null;
+  h.textContent = mid && c ? `رصيده بـ ${code(c)}: ${x && x.balance ? (x.balance > 0 ? 'له ' : 'عليه ') + money(Math.abs(x.balance)) : 'صفر'}` : '';
 }
 
 function readTarget() {
@@ -867,7 +927,15 @@ function submitSheet() {
   if (type === 'count') return submitCount();
   let data;
 
-  if (type === 'exchange') {
+  if (type === 'convert') {
+    const fromAmount = parseAmount(val('fFrom')), toAmount = parseAmount(val('fTo'));
+    const [fromCurrency] = pressedVals('cur'), [toCurrency] = pressedVals('cur2'), [from] = pressedVals('from');
+    if (!from) return err('اختر الفرد');
+    if (!(fromAmount > 0) || !(toAmount > 0)) return err('اكتب المبلغين');
+    if (fromCurrency === toCurrency) return err('اختر عملتين مختلفتين');
+    data = { from, fromAmount, fromCurrency, toAmount, toCurrency, note: val('fNote') };
+    t.last.convertTo = toCurrency;
+  } else if (type === 'exchange') {
     const fromAmount = parseAmount(val('fFrom')), toAmount = parseAmount(val('fTo'));
     const [fromCurrency] = pressedVals('cur'), [toCurrency] = pressedVals('cur2');
     if (!(fromAmount > 0) || !(toAmount > 0)) return err('اكتب المبلغين');
@@ -947,7 +1015,13 @@ function submitSheet() {
       } else if (type === 'payout') {
         const [to] = pressedVals('to'), [purpose] = pressedVals('purpose');
         if (!to) return err('اختر لمن');
-        data = { amount, currency, to, purpose, note: val('fNote') };
+        data = { amount, currency, to, purpose, note: val('fNote'), dv: 2, dCur: null, dAmount: null };
+        const [dc] = pressedVals('dcur');
+        if (purpose !== 'advance' && dc && dc !== currency) {
+          const dA = parseAmount(val('dAmt'));
+          if (!(dA > 0)) return err(`اكتب ما يُخصم من رصيده بـ ${code(dc)}`);
+          Object.assign(data, { dCur: dc, dAmount: dA });
+        }
       } else if (type === 'adv_return') {
         const [from] = pressedVals('from');
         if (!from) return err('اختر من أرجعها');
@@ -1002,6 +1076,8 @@ sheetEl.addEventListener('click', (e) => {
     updateRateHint();
     if (g === 'split' || g === 'tg' || g === 'all') renderCustom();
     if (g === 'exsplit') renderExCustom();
+    if (['to', 'purpose', 'cur', 'dcur'].includes(g)) renderDeduct();
+    if (['from', 'cur'].includes(g)) cvHint();
     if (g === 'cur2') exHint();
     return;
   }
@@ -1082,6 +1158,7 @@ function openMemberMenu(id) {
     <button class="btn" data-act="mNew" data-type="expense" data-id="${esc(id)}">مصروف شخصي على ${name}</button>
     <button class="btn" data-act="mNew" data-type="payout" data-id="${esc(id)}">دفع لـ ${name}</button>
     <button class="btn" data-act="mNew" data-type="transfer" data-id="${esc(id)}">نقل من حساب ${name}</button>
+    <button class="btn" data-act="mNew" data-type="convert" data-id="${esc(id)}">تحويل رصيد ${name}</button>
     <button class="btn" data-act="mEdit" data-id="${esc(id)}">تعديل الاسم</button>
     <button class="btn" data-act="closeSheet">إغلاق</button></div>`);
 }
@@ -1155,6 +1232,13 @@ function guessCat(e) {
   if (c) c.setAttribute('aria-pressed', 'true');
 }
 sheetEl.addEventListener('input', guessCat);
+sheetEl.addEventListener('input', (e) => {
+  if (e.target.id === 'dAmt') e.target.dataset.touched = '1';
+  if (e.target.id === 'fAmount' && $('#dAmt', sheetEl) && !$('#dAmt', sheetEl).dataset.touched) {
+    const [c] = pressedVals('cur'), [dc] = pressedVals('dcur');
+    $('#dAmt', sheetEl).value = suggestDeduct(parseAmount(e.target.value), c, dc);
+  }
+});
 sheetEl.addEventListener('input', (e) => { if (e.target.dataset?.sid) settleSum(); });
 sheetEl.addEventListener('input', (e) => { if (e.target.id === 'pinIn') tryPin(e.target.value); });
 sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); exHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
@@ -1300,7 +1384,8 @@ function csvText() {
     if (o.type === 'receipt') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), '']);
     if (o.type === 'exchange') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, isoCode(o.fromCurrency), '', targetLabel(o), o.toAmount, isoCode(o.toCurrency)]);
     if (o.type === 'trust_in') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), o.from, o.to]);
-    if (o.type === 'payout') rows.push([dateTime(o.at), TYPES[o.type] + (o.purpose === 'advance' ? ' (عُهدة)' : ''), o.note, o.amount, isoCode(o.currency), '', nameOf(o.to)]);
+    if (o.type === 'payout') rows.push([dateTime(o.at), TYPES[o.type] + (o.purpose === 'advance' ? ' (عُهدة)' : ''), o.note, o.amount, isoCode(o.currency), '', nameOf(o.to), o.dCur ? o.dAmount : '', o.dCur ? isoCode(o.dCur) : '']);
+    if (o.type === 'convert') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, isoCode(o.fromCurrency), nameOf(o.from), '', o.toAmount, isoCode(o.toCurrency)]);
     if (o.type === 'adv_return') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), '']);
     if (o.type === 'settle') for (const [id, v] of Object.entries(o.parts || {})) rows.push([dateTime(o.at), TYPES[o.type], o.note, v, isoCode(o.currency), nameOf(o.payer), nameOf(id)]);
     if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), nameOf(o.to)]);

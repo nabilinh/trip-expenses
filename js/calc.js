@@ -139,7 +139,12 @@ export function compute(trip) {
       case 'payout': { // دفع لفرد: لمصاريفه (من رصيده) أو عُهدة يصرفها على الرحلة
         const a = toC(op.amount);
         if (op.purpose === 'advance') { C(op.currency).advOut += a; A(op.to, op.currency)[op.currency] += a; }
-        else { C(op.currency).paidOut += a; const [mc, mv] = conv(op.currency, a); M(op.to, mc).taken += mv; }
+        else {
+          C(op.currency).paidOut += a;
+          // dCur: يُخصم من رصيده بعملة أخرى بمبلغ يكتبه المستخدم؛ dv: بنفس العملة؛ القديم: بسعر الشراء
+          const [mc, mv] = op.dCur ? [op.dCur, toC(op.dAmount)] : op.dv ? [op.currency, a] : conv(op.currency, a);
+          M(op.to, mc).taken += mv;
+        }
         break;
       }
       case 'adv_return': { // إرجاع ما بقي من العُهدة
@@ -181,6 +186,12 @@ export function compute(trip) {
         const { sf, st } = exParts(trip, op);
         for (const id in sf) M(id, op.fromCurrency).exch -= sf[id];
         for (const id in st) M(id, op.toCurrency).exch += st[id];
+        break;
+      }
+      case 'convert': { // تحويل رصيد فرد من عملة إلى أخرى بسعر يكتبه المستخدم؛ النقد لا يتغيّر
+        C(op.fromCurrency); C(op.toCurrency);
+        M(op.from, op.fromCurrency).exch -= toC(op.fromAmount);
+        M(op.from, op.toCurrency).exch += toC(op.toAmount);
         break;
       }
       case 'settle': { // تسوية مع من دفع من جيبه (المحل): كل نصيب يُنقل من حسابه إلى حساب الفرد، ويُطرح من «ما دفعه من جيبه»
@@ -247,7 +258,7 @@ export function compute(trip) {
     if (!Object.keys(paid[p]).length) delete paid[p];
   }
   for (const c in PI.rate) if (cash[c]) cash[c].potValue = Math.round((cash[c].trip * PI.rate[c]) / 100) * 100;
-  return { pot: PI, cash, mem, trusts, paid, pending, adv, hasTaken: trip.ops.some((o) => o.type === 'payout' && o.purpose !== 'advance'), used, hasExchange: trip.ops.some((o) => o.type === 'exchange' && !PI.pot.has(o.id)), hasTransfer: trip.ops.some((o) => o.type === 'transfer' || o.type === 'settle') };
+  return { pot: PI, cash, mem, trusts, paid, pending, adv, hasTaken: trip.ops.some((o) => o.type === 'payout' && o.purpose !== 'advance'), used, hasExchange: trip.ops.some((o) => (o.type === 'exchange' && !PI.pot.has(o.id)) || o.type === 'convert'), hasTransfer: trip.ops.some((o) => o.type === 'transfer' || o.type === 'settle') };
 }
 
 // التسوية: رصيد كل فرد بعملة واحدة حسب الأسعار المكتوبة. يرجع null إن نقص سعر.
@@ -318,8 +329,14 @@ export function statement(trip, id) {
       }
     }
     if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) {
-      const [mc, mv, orig] = conv(op.currency, toC(op.amount));
+      const [mc, mv, orig] = op.dCur ? [op.dCur, toC(op.dAmount), `${Math.round(Number(op.amount)).toLocaleString('en-US')} ${code(op.currency)}`]
+        : op.dv ? [op.currency, toC(op.amount), ''] : conv(op.currency, toC(op.amount));
       add(mc, op.at, ...pick(op.note, 'أخذ', orig), mv, 0);
+    }
+    if (op.type === 'convert' && op.from === id) {
+      const lbl = `تحويل ${Math.round(Number(op.fromAmount)).toLocaleString('en-US')} ${code(op.fromCurrency)} ← ${Math.round(Number(op.toAmount)).toLocaleString('en-US')} ${code(op.toCurrency)}`;
+      add(op.fromCurrency, op.at, ...pick(op.note, lbl, ''), toC(op.fromAmount), 0);
+      add(op.toCurrency, op.at, ...pick(op.note, lbl, ''), 0, toC(op.toAmount));
     }
     if (op.type === 'settle') {
       const pn = name(op.payer);
