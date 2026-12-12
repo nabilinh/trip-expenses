@@ -275,7 +275,7 @@ function viewHome() {
     ? `<div class="empty">ابدأ بإضافة أفراد العائلة.<button class="btn primary" data-act="tab" data-tab="people">إضافة الأفراد</button></div>`
     : '';
 
-  return `${cards}${actions}${empty}${pendingSplit}${advHtml}${trustsHtml}${membersTables(r)}${catsHtml()}
+  return `${actions}${cards}${empty}${pendingSplit}${advHtml}${trustsHtml}${membersTables(r)}${catsHtml()}
     ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
 }
 

@@ -257,3 +257,4 @@ details.cats summary { font-weight: 700; font-size: 16px; min-height: 44px; disp
 .cash.small { padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
 .cash.small .big { font-size: 26px; }
 .cash.small dl { flex-basis: 100%; margin-top: 4px; font-size: 13px; }
+#main > .actions:first-child { margin-top: 0; }
