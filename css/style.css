@@ -252,3 +252,8 @@ details.cats summary { font-weight: 700; font-size: 16px; min-height: 44px; disp
 .pin input { font-size: 28px; text-align: center; letter-spacing: 8px; min-height: 56px; direction: ltr; }
 .stamt { width: 40%; min-height: 44px; text-align: left; direction: ltr; }
 .row .chip.grow { text-align: right; }
+
+/* بطاقة عملة الحساب (الدينار) أصغر: الرقم بجانب العنوان وبخط أصغر */
+.cash.small { padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+.cash.small .big { font-size: 26px; }
+.cash.small dl { flex-basis: 100%; margin-top: 4px; font-size: 13px; }

@@ -225,7 +225,7 @@ function viewHome() {
   const cards = list.map((c) => {
     const x = r.cash[c] || { total: 0, received: 0, spent: 0, exIn: 0, exOut: 0, trust: 0 };
     const ex = x.exIn - x.exOut;
-    return `<section class="cash">
+    return `<section class="cash${c === (t.acct || t.defaultCurrency) ? ' small' : ''}">
       <div class="lbl">في يدي ${cur(c)}</div>
       <div class="big ${x.total < 0 ? 'neg' : ''}">${money(x.total)}</div>
       <dl>
