@@ -258,3 +258,6 @@ details.cats summary { font-weight: 700; font-size: 16px; min-height: 44px; disp
 .cash.small .big { font-size: 26px; }
 .cash.small dl { flex-basis: 100%; margin-top: 4px; font-size: 13px; }
 #main > .actions:first-child { margin-top: 0; }
+.mc-net { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; font-size: 15px; color: var(--muted); }
+.mc-net b { font-size: 18px; }
+.mc-net.pos b { color: var(--pos); } .mc-net.neg b { color: var(--neg); }

@@ -236,7 +236,7 @@ function viewHome() {
         ${x.paidOut ? `<div><dt>أُعطي للأفراد</dt><dd>${money(x.paidOut)}</dd></div>` : ''}
         ${x.trust ? `<div><dt>منها أمانات</dt><dd>${money(x.trust)}</dd></div>` : ''}
         ${x.advHeld ? `<div><dt>وعند الأفراد عُهَد</dt><dd>${money(x.advHeld)}</dd></div>` : ''}
-        ${x.potValue ? `<div><dt>بسعر الشراء</dt><dd>≈ ${money(x.potValue)} ${esc(isoCode(r.pot.acct))}</dd></div>` : ''}
+        ${x.potValue ? `<div><dt>${r.pot.bought[c] ? 'بسعر الشراء' : 'بسعر الخزنة'}</dt><dd>≈ ${money(x.potValue)} ${esc(isoCode(r.pot.acct))}</dd></div>` : ''}
         ${lastCount(c)}
       </dl>
     </section>`;
@@ -338,9 +338,12 @@ function memberCardsHtml(r) {
           <b class="num">${b ? money(Math.abs(b)) : ''}</b> ${cur(c)}</div>
         ${d.length ? `<div class="mc-det">${d.map(([k, v]) => `<span>${k} <b class="num">${money(v)}</b></span>`).join('')}</div>` : ''}</div>`;
     }).join('');
+    const nt = r.net[m.id] || { v: 0, rest: {} };
+    const restTxt = Object.entries(nt.rest).map(([c, v]) => `${v > 0 ? '+' : '−'}${money(Math.abs(v))} ${esc(isoCode(c))}`).join(' ');
+    const netHtml = curs.length > 1 ? `<div class="mc-net ${nt.v > 0 ? 'pos' : nt.v < 0 ? 'neg' : ''}">الصافي ≈ ${nt.v > 0 ? 'له' : nt.v < 0 ? 'عليه' : ''} <b class="num">${money(Math.abs(nt.v))}</b> ${esc(isoCode(r.pot.acct))}${restTxt ? ` <span class="sub">و ${restTxt} (بلا سعر)</span>` : ''}</div>` : '';
     return `<section class="mcard"><div class="mc-top"><b class="mc-name" data-member="${esc(m.id)}">${esc(m.name)}</b>
         ${m.shares === false ? '<span class="sub">خارج «الكل»</span>' : ''}
-        <button class="btn sm" data-act="mStmtCard" data-id="${esc(m.id)}">الحركة ‹</button></div>${bal}</section>`;
+        <button class="btn sm" data-act="mStmtCard" data-id="${esc(m.id)}">الحركة ‹</button></div>${bal}${netHtml}</section>`;
   }).join('');
   return cards ? `<div class="mcards">${cards}</div><p class="hint">«له»: ما أعطاك أكثر من نصيبه. «عليه»: نصيبه أكثر مما أعطاك. اضغط مطولاً على الاسم للخيارات.</p>` : '';
 }
@@ -662,6 +665,12 @@ function viewMore() {
       <button class="btn">إضافة</button></form>
     <label class="field">العملة الافتراضية للتسجيل
       <select data-act="defCur">${opt(t.currencies, t.defaultCurrency)}</select></label>
+    <h2>أسعار الخزنة بـ ${cur(r.pot.acct)}</h2>
+    <div class="rates">${t.currencies.filter((c) => c !== r.pot.acct && currencyUsed(t, c)).map((c) => r.pot.bought[c]
+      ? `<div class="row"><span class="grow">${cur(c)} <span class="sub">سعر الشراء</span></span><b class="num">${+r.pot.rate[c].toFixed(2)}</b></div>`
+      : `<label class="row"><span class="grow">${cur(c)} <span class="sub">${(t.potRates || {})[c] ? '' : 'لا سعر بعد'}</span></span>
+          <input data-act="potRate" data-c="${esc(c)}" inputmode="decimal" autocomplete="off" placeholder="1 = ؟" value="${esc((t.potRates || {})[c] ?? '')}" style="width:40%"></label>`).join('')}</div>
+    <p class="hint">العملات المستلمة (لا المشتراة): اكتب كم ديناراً تساوي الوحدة، فيُحسب ما يُصرف منها على الأفراد بالدينار، ويظهر «الصافي» في بطاقاتهم.</p>
     <label class="field">عملة حساب الأفراد (العملات المشتراة بها من خزنة الرحلة تُحسب عليهم بها)
       <select data-act="acctCur">${opt(t.currencies, t.acct || t.defaultCurrency)}</select></label>
 
@@ -767,7 +776,7 @@ function openSheet(type, op = null, extra = {}) {
     body = `${amt('fFrom', op?.fromAmount, 'دفعتُ')}${curRow('cur', c0)}
       ${amt('fTo', op?.toAmount, 'وأخذتُ')}${curRow('cur2', to0)}
       <p class="hint" id="rateHint"></p>
-      <p class="hint">«الكل» من ${esc(isoCode(t.acct || t.defaultCurrency))}: يبقى المال في خزنة الرحلة ولا يمسّ أرصدة الأفراد، وما يُصرف منه يُحسب عليهم بـ ${esc(isoCode(t.acct || t.defaultCurrency))} بسعر الشراء.</p>
+      <p class="hint">«الكل»: تحويل داخل خزنة الرحلة، لا يمسّ أرصدة الأفراد؛ وما يُصرف من الخزنة يُحسب عليهم بـ ${esc(isoCode(t.acct || t.defaultCurrency))} بسعرها. اختر شخصاً فقط إن كان المال له.</p>
       <div class="field">التقسيم<div class="chips wrap" role="radiogroup">
         ${chips('exsplit', [['eq', 'بالتساوي'], ['custom', 'مبالغ مختلفة']], (v) => v === (op?.exCustom ? 'custom' : 'eq'))}</div></div>
       ${target()}
@@ -1580,6 +1589,12 @@ main.addEventListener('change', async (e) => {
   switch (el.dataset.act) {
     case 'defCur': t.defaultCurrency = el.value; t.last = {}; break;
     case 'acctCur': t.acct = el.value; break;
+    case 'potRate': {
+      const v = parseAmount(el.value);
+      t.potRates ||= {};
+      if (v > 0) t.potRates[el.dataset.c] = v; else delete t.potRates[el.dataset.c];
+      break;
+    }
     case 'baseCur': t.baseCurrency = el.value; break;
     case 'rate': {
       const v = parseAmount(el.value);

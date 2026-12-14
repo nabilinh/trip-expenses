@@ -93,23 +93,33 @@ export function sharesOf(trip, op) {
 // يُحسب على الأفراد بعملة الحساب بهذا السعر. صرف آخر (لشخص، مبالغ مختلفة، أو من عملة غير مشتراة) كما كان.
 export const acctOf = (trip) => trip.acct || trip.defaultCurrency;
 export function potInfo(trip) {
+  // كل «صرف عملة» على «الكل» داخل الخزنة (مشتراة أو مستلمة). سعر كل عملة بعملة الحساب:
+  // المشتراة: متوسط سعر الشراء (يتسلسل من عملة مستلمة بسعرها)؛ المستلمة: السعر المكتوب في «المزيد» (potRates)
   const acct = acctOf(trip);
-  const cost = {}, units = {}, rate = {};
+  const manual = trip.potRates || {};
+  const cost = {}, units = {}, bought = {};
   const pot = new Set();
+  const rateOf = (c) => c === acct ? 1 : bought[c] ? cost[c] / units[c] : Number(manual[c]) || 0;
   for (const op of [...trip.ops].filter((o) => o.type === 'exchange').sort((a, b) => a.at - b.at)) {
     if (op.mode !== 'all' || op.exCustom) continue;
     const F = op.fromCurrency, T = op.toCurrency;
     const f = toC(op.fromAmount), t = toC(op.toAmount);
     if (!f || !t) continue;
-    if (F !== acct && !rate[F]) continue; // من عملة غير مشتراة: كما كان (على الأفراد)
     pot.add(op.id);
-    if (T === acct) continue; // رجوع إلى عملة الحساب: تحويل داخل الخزنة فقط
-    const c = F === acct ? f : f * rate[F];
-    cost[T] = (cost[T] || 0) + c;
+    if (T === acct) continue;
+    const rf = rateOf(F);
+    if (!rf) continue; // سعر العملة المصدر غير معروف بعد
+    cost[T] = (cost[T] || 0) + f * rf;
     units[T] = (units[T] || 0) + t;
-    rate[T] = cost[T] / units[T];
+    bought[T] = true;
   }
-  return { acct, rate, pot };
+  const rate = {};
+  for (const c of new Set([...trip.currencies, ...Object.keys(bought), ...Object.keys(manual)])) {
+    if (c === acct) continue;
+    const r = rateOf(c);
+    if (r) rate[c] = r;
+  }
+  return { acct, rate, pot, bought };
 }
 
 export function compute(trip) {
@@ -142,7 +152,7 @@ export function compute(trip) {
         else {
           C(op.currency).paidOut += a;
           // dCur: يُخصم من رصيده بعملة أخرى بمبلغ يكتبه المستخدم؛ dv: بنفس العملة؛ القديم: بسعر الشراء
-          const [mc, mv] = op.dCur ? [op.dCur, toC(op.dAmount)] : op.dv ? [op.currency, a] : conv(op.currency, a);
+          const [mc, mv] = op.dCur ? [op.dCur, toC(op.dAmount)] : op.dv || !PI.bought[op.currency] ? [op.currency, a] : conv(op.currency, a);
           M(op.to, mc).taken += mv;
         }
         break;
@@ -258,7 +268,20 @@ export function compute(trip) {
     if (!Object.keys(paid[p]).length) delete paid[p];
   }
   for (const c in PI.rate) if (cash[c]) cash[c].potValue = Math.round((cash[c].trip * PI.rate[c]) / 100) * 100;
-  return { pot: PI, cash, mem, trusts, paid, pending, adv, hasTaken: trip.ops.some((o) => o.type === 'payout' && o.purpose !== 'advance'), used, hasExchange: trip.ops.some((o) => (o.type === 'exchange' && !PI.pot.has(o.id)) || o.type === 'convert'), hasTransfer: trip.ops.some((o) => o.type === 'transfer' || o.type === 'settle') };
+  // الصافي بعملة الحساب: كل العملات بسعر الخزنة؛ ما لا سعر له يبقى منفصلاً
+  const net = {};
+  for (const id in mem) {
+    let v = 0; const rest = {};
+    for (const c in mem[id]) {
+      const b = mem[id][c].balance;
+      if (!b) continue;
+      if (c === PI.acct) v += b;
+      else if (PI.rate[c]) v += Math.round((b * PI.rate[c]) / 100) * 100;
+      else rest[c] = b;
+    }
+    net[id] = { v, rest };
+  }
+  return { net, pot: PI, cash, mem, trusts, paid, pending, adv, hasTaken: trip.ops.some((o) => o.type === 'payout' && o.purpose !== 'advance'), used, hasExchange: trip.ops.some((o) => (o.type === 'exchange' && !PI.pot.has(o.id)) || o.type === 'convert'), hasTransfer: trip.ops.some((o) => o.type === 'transfer' || o.type === 'settle') };
 }
 
 // التسوية: رصيد كل فرد بعملة واحدة حسب الأسعار المكتوبة. يرجع null إن نقص سعر.
@@ -330,7 +353,7 @@ export function statement(trip, id) {
     }
     if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) {
       const [mc, mv, orig] = op.dCur ? [op.dCur, toC(op.dAmount), `${Math.round(Number(op.amount)).toLocaleString('en-US')} ${code(op.currency)}`]
-        : op.dv ? [op.currency, toC(op.amount), ''] : conv(op.currency, toC(op.amount));
+        : op.dv || !PI.bought[op.currency] ? [op.currency, toC(op.amount), ''] : conv(op.currency, toC(op.amount));
       add(mc, op.at, ...pick(op.note, 'أخذ', orig), mv, 0);
     }
     if (op.type === 'convert' && op.from === id) {
