@@ -1122,6 +1122,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
+  if (b.dataset.act === 'stU') { openStatement(mid, !S.stU); return; }
   if (b.dataset.act === 'mCopy') copyText(statementText(mid)).then((ok) => toast(ok ? 'نُسخت الحركة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'mEdit') { closeSheet(); S.tab = 'people'; S.edit = 'm:' + mid; S.confirm = null; render(); $('#editName')?.focus(); }
 });
@@ -1194,15 +1195,50 @@ function openMemberMenu(id) {
     <button class="btn" data-act="closeSheet">إغلاق</button></div>`);
 }
 
-function openStatement(id) {
+// الحركة الموحّدة: حركة عملة الحساب بتواريخها، ثم في آخرها سطر «ترحيل» لكل عملة أخرى برصيدها النهائي × سعرها
+function unifiedRows(id) {
+  const st = statement(T(), id);
+  const r0 = compute(T());
+  const acct = r0.pot.acct;
+  const rows = [...(st[acct] || [])];
+  const missing = [];
+  const last = rows.length ? rows[rows.length - 1].at : Date.now();
+  for (const c of T().currencies.filter((x) => x !== acct && st[x])) {
+    const bal = st[c].reduce((s, r) => s + r.credit - r.debit, 0);
+    if (!bal) continue;
+    const rate = r0.pot.rate[c];
+    if (!rate) { missing.push(`${money(Math.abs(bal))} ${curName(c)} ${bal > 0 ? 'له' : 'عليه'}`); continue; }
+    const v = Math.round((bal * rate) / 100) * 100;
+    rows.push({ at: last, carry: true, title: `ترحيل رصيد ${curName(c)}`,
+      sub: `${bal > 0 ? 'له' : 'عليه'} ${money(Math.abs(bal))} ${isoCode(c)} × ${+rate.toFixed(2)} (${r0.pot.bought[c] ? 'سعر الشراء' : 'سعر الخزنة'})`,
+      debit: v < 0 ? -v : 0, credit: v > 0 ? v : 0 });
+  }
+  return { rows, missing, acct };
+}
+
+function openStatement(id, unified = S.stU) {
   if (!shown()) return;
+  S.stU = !!unified;
   const st = statement(T(), id);
   const r0 = compute(T());
   const acct = r0.pot.acct;
   const curs = Object.keys(st).sort((a, b) => (a === acct ? -1 : b === acct ? 1 : T().currencies.indexOf(a) - T().currencies.indexOf(b)));
   const sm = memberSummary(r0, id);
   const sign = (v) => (v < 0 ? '−' : '') + money(Math.abs(v));
-  const body = curs.length ? curs.map((c) => {
+  const rowHtml = (r, bal) => `<li class="st ${r.carry ? 'carry' : ''}"><div class="grow">
+          <div class="st-title">${esc(r.title)}</div>
+          <div class="sub">${r.carry ? '' : dateTime(r.at).slice(5)}${r.sub ? (r.carry ? '' : ' · ') + esc(r.sub) : ''}</div></div>
+        <div class="st-amt"><div class="num ${r.debit ? 'neg' : 'pos'}">${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}</div>
+          <div class="sub num">الرصيد ${sign(bal)}</div></div></li>`;
+  let body;
+  if (S.stU) {
+    const u = unifiedRows(id);
+    let bal = 0;
+    const html = u.rows.map((r) => { bal += r.credit - r.debit; return rowHtml(r, bal); }).reverse().join('');
+    body = `<div class="st-head"><span>كل الحركة ب${curName(acct)}</span><b class="${bal > 0 ? 'pos' : bal < 0 ? 'neg' : ''}">${balWord(bal)} ${bal ? money(Math.abs(bal)) : ''}</b></div>
+      ${u.missing.length ? `<div class="mc-miss">لم تُرحَّل (بلا سعر): ${esc(u.missing.join('، '))}</div>` : ''}
+      <ul class="list">${html || '<li class="empty">لا توجد حركة بعد.</li>'}</ul>`;
+  } else body = curs.length ? curs.map((c) => {
     let bal = 0;
     const rows = st[c].map((r) => {
       bal += r.credit - r.debit;
@@ -1217,9 +1253,9 @@ function openStatement(id) {
     return `<div class="st-head"><span>ب${curName(c)} ${cur(c)}</span><b>${fin}${eq}</b></div><ul class="list">${rows}</ul>`;
   }).join('') : '<div class="empty">لا توجد حركة بعد.</div>';
   showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2>
-    <div class="mc-sum ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}">${sm.text}</div>
-    ${sm.rest.length ? `<div class="mc-miss">لم تُحسب في الخلاصة: ${esc(sm.rest.join('، '))}</div>` : ''}
-    <p class="hint">لكل عملة حركتها، الأحدث أولاً. «+» له، «−» عليه.</p>${body}
+    <button type="button" class="mc-sum tap ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}" data-act="stU" data-id="${esc(id)}">${sm.text} <span class="sub">${S.stU ? '▲' : '▼'}</span></button>
+    ${sm.rest.length && !S.stU ? `<div class="mc-miss">لم تُحسب في الخلاصة: ${esc(sm.rest.join('، '))}</div>` : ''}
+    <p class="hint">${S.stU ? 'حركة واحدة بالدينار: العملات الأخرى مرحّلة في أعلاها (آخر الحركة) بسعرها. اضغط الخلاصة لعرض كل عملة وحدها.' : 'لكل عملة حركتها، الأحدث أولاً. «+» له، «−» عليه. اضغط الخلاصة لعرض الحركة كلها بالدينار.'}</p>${body}
     <div class="bar"><button class="btn primary" data-act="mCopy" data-id="${esc(id)}">نسخ الحركة (واتساب)</button>
     <button class="btn" data-act="mMenu" data-id="${esc(id)}">رجوع</button></div>`);
 }
@@ -1228,6 +1264,17 @@ function statementText(id) {
   const st = statement(T(), id);
   const sm = memberSummary(compute(T()), id);
   const L = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `حتى ${dateTime(Date.now())}`, '', `*${sm.text}*`];
+  if (S.stU) {
+    const u = unifiedRows(id);
+    L.push(`(كل الحركة ب${curName(u.acct)})`, '');
+    let bal = 0;
+    for (const r of u.rows) {
+      bal += r.credit - r.debit;
+      L.push(`• ${r.carry ? '' : dateTime(r.at).slice(5) + ' '}${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}`);
+    }
+    if (u.missing.length) L.push(`لم تُرحَّل (بلا سعر): ${u.missing.join('، ')}`);
+    return L.join('\n');
+  }
   if (sm.rest.length) L.push(`لم تُحسب في الخلاصة: ${sm.rest.join('، ')}`);
   for (const c in st) {
     let bal = 0;

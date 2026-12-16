@@ -272,3 +272,5 @@ details.cats summary { font-weight: 700; font-size: 16px; min-height: 44px; disp
 .mc-rows div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; color: var(--muted); }
 .mc-rows b.pos { color: var(--pos); } .mc-rows b.neg { color: var(--neg); }
 .mc-zero { font-size: 13px; color: var(--muted); padding: 6px 0; border-top: 1px dashed var(--line); }
+button.mc-sum.tap { width: 100%; border: 0; text-align: right; font: inherit; font-size: 20px; font-weight: 800; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.st.carry { background: var(--chip); }
