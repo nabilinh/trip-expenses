@@ -242,9 +242,10 @@ function viewHome() {
     </section>`;
   }).join('');
 
-  const actions = `<div class="actions">
+  const actions1 = `<div class="actions">
     <button class="btn primary" data-act="new" data-type="expense">＋ مصروف</button>
-    <button class="btn" data-act="new" data-type="receipt">＋ استلام</button>
+    <button class="btn" data-act="new" data-type="receipt">＋ استلام</button></div>`;
+  const actions = `<div class="actions three">
     <button class="btn" data-act="new" data-type="exchange">صرف عملة</button>
     <button class="btn" data-act="new" data-type="trust_in">أمانة</button>
     <button class="btn" data-act="new" data-type="payout">دفع لفرد</button>
@@ -277,7 +278,9 @@ function viewHome() {
     ? `<div class="empty">ابدأ بإضافة أفراد العائلة.<button class="btn primary" data-act="tab" data-tab="people">إضافة الأفراد</button></div>`
     : '';
 
-  return `${actions}${cards}${empty}${pendingSplit}${advHtml}${trustsHtml}${membersTables(r)}${catsHtml()}
+  return `${actions1}${treasuryCard(r)}${membersCard(r)}${actions}${empty}${pendingSplit}${advHtml}${trustsHtml}
+    <details class="fold" data-fold="cash" ${S.fold?.cash ? 'open' : ''}><summary>تفاصيل الخزنة (كل عملة)</summary>${cards}</details>
+    ${membersTables(r)}${catsHtml()}
     ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
 }
 
@@ -303,6 +306,38 @@ function catsHtml() {
       <span class="grow">${esc(k)}<span class="cbar" style="width:${Math.round(v * 100 / total)}%"></span></span>
       <span class="sub">${Math.round(v * 100 / total)}%</span><b class="num">${money(v)}</b></li>`).join('')}</ul>`).join('')}
     <p class="hint">اضغط تصنيفاً لترى مصاريفه في «العمليات».</p></details>`;
+}
+
+// النظرة الأولى: بطاقة مجملة للخزنة (كل عملة سطر وقيمتها بالدينار) وبطاقة مجملة للأفراد (خلاصة كل فرد)
+function treasuryCard(r) {
+  const t = T();
+  const acct = r.pot.acct;
+  const list = (r.used.length ? r.used : [t.defaultCurrency]).filter((c) => (r.cash[c] || {}).total || c === acct);
+  let sum = 0; const miss = [];
+  const rows = list.map((c) => {
+    const v = (r.cash[c] || { total: 0 }).total;
+    let eq = '';
+    if (c === acct) sum += v;
+    else if (r.pot.rate[c]) { const d = Math.round((v * r.pot.rate[c]) / 100) * 100; sum += d; eq = `≈ ${money(d)}`; }
+    else if (v) miss.push(`${money(v)} ${isoCode(c)}`);
+    return `<div class="srow"><span>${cur(c)}</span><b class="num ${v < 0 ? 'neg' : ''}">${money(v)}</b><span class="sub num">${eq}</span></div>`;
+  }).join('');
+  const trust = list.reduce((s, c) => s + ((r.cash[c] || {}).trust ? 1 : 0), 0);
+  return `<section class="sumcard"><div class="sumhead"><h2>في الخزنة</h2><span class="sub">بالدينار</span></div>${rows}
+    <div class="srow total"><span>المجموع ≈</span><b class="num">${money(sum)}</b><span class="sub">${curName(acct).replace(/^ال/, '')}</span></div>
+    ${miss.length ? `<div class="mc-miss">بلا سعر: ${esc(miss.join('، '))}</div>` : ''}${trust ? '<div class="sub">يشمل أمانات (انظر أسفل)</div>' : ''}</section>`;
+}
+function membersCard(r) {
+  const t = T();
+  if (!shown() || !t.members.length) return '';
+  const rows = t.members.filter((m) => r.mem[m.id] && Object.values(r.mem[m.id]).some((x) => x.balance || x.total || x.given)).map((m) => {
+    const sm = memberSummary(r, m.id);
+    return `<button type="button" class="srow mrow" data-act="mStmtCard" data-id="${esc(m.id)}">
+      <span>${esc(m.name)}</span><b class="num ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}">${balWord(sm.v)} ${sm.v ? money(Math.abs(sm.v)) : ''}</b>
+      <span class="sub">${sm.rest.length ? '+ ' + esc(sm.rest.join('، ')) : '‹'}</span></button>`;
+  }).join('');
+  if (!rows) return '';
+  return `<section class="sumcard"><div class="sumhead"><h2>الأفراد</h2><span class="sub">الخلاصة بالدينار · اضغط للحركة</span></div>${rows}</section>`;
 }
 
 // آخر جرد لعملة: مطابق أم فيه فرق
@@ -1651,7 +1686,7 @@ main.addEventListener('click', async (e) => {
   render();
 });
 
-main.addEventListener('toggle', (e) => { if (e.target.classList?.contains('cats')) S.catsOpen = e.target.open; }, true);
+main.addEventListener('toggle', (e) => { if (e.target.classList?.contains('cats')) S.catsOpen = e.target.open; if (e.target.dataset?.fold) (S.fold ||= {})[e.target.dataset.fold] = e.target.open; }, true);
 
 main.addEventListener('input', (e) => {
   if (e.target.id !== 'q') return;
