@@ -51,7 +51,7 @@ export function exParts(trip, op) {
 }
 
 const emptyCash = () => ({ received: 0, spent: 0, exIn: 0, exOut: 0, trustIn: 0, trustOut: 0, paidOut: 0, advOut: 0, advIn: 0, advSpent: 0 });
-const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0, moved: 0, taken: 0 });
+const emptyMem = () => ({ shared: 0, personal: 0, given: 0, exch: 0, moved: 0, taken: 0, setl: 0 }); // setl: جزء moved الآتي من «تسوية»
 
 // «الكل» = الأفراد المشاركون في المصاريف المشتركة فقط (shares !== false).
 // يُحسب في كل مرة، فتغيير المشاركين يُصحّح العمليات السابقة أيضاً.
@@ -209,8 +209,8 @@ export function compute(trip) {
         const P = ((paid[op.payer] ??= {})[op.currency] ??= {});
         for (const id in op.parts || {}) {
           const a = toC(op.parts[id]);
-          M(op.payer, op.currency).moved -= a;
-          M(id, op.currency).moved += a;
+          M(op.payer, op.currency).moved -= a; M(op.payer, op.currency).setl -= a;
+          M(id, op.currency).moved += a; M(id, op.currency).setl += a;
           P[id] = (P[id] || 0) - a;
         }
         if (op.self) P[op.payer] = (P[op.payer] || 0) - toC(op.self);
@@ -354,7 +354,7 @@ export function statement(trip, id) {
     if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) {
       const [mc, mv, orig] = op.dCur ? [op.dCur, toC(op.dAmount), `${Math.round(Number(op.amount)).toLocaleString('en-US')} ${code(op.currency)}`]
         : op.dv || !PI.bought[op.currency] ? [op.currency, toC(op.amount), ''] : conv(op.currency, toC(op.amount));
-      add(mc, op.at, ...pick(op.note, 'أخذ', orig), mv, 0);
+      add(mc, op.at, ...pick(op.note, 'أخذه نقداً', orig), mv, 0);
     }
     if (op.type === 'convert' && op.from === id) {
       const lbl = `تحويل ${Math.round(Number(op.fromAmount)).toLocaleString('en-US')} ${code(op.fromCurrency)} ← ${Math.round(Number(op.toAmount)).toLocaleString('en-US')} ${code(op.toCurrency)}`;

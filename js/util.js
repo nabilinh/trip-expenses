@@ -8,6 +8,9 @@ export const flag = (c) => FLAGS[CODES[c] || c] || '';
 // الرمز مع العلم، للنصوص (الملخص والحركة): «🇩🇿 DZD»
 export const code = (c) => { const k = CODES[c] || c; return FLAGS[k] ? `${FLAGS[k]} ${k}` : k; };
 export const isoCode = (c) => CODES[c] || c;
+const NAMES = { DZD: 'الدينار', SAR: 'الريال', USD: 'الدولار', EUR: 'الأورو', TND: 'الدينار التونسي', AED: 'الدرهم', EGP: 'الجنيه', MAD: 'الدرهم المغربي', GBP: 'الجنيه الإسترليني' };
+// اسم العملة بالعربية للجمل المفهومة (بالدينار، بالريال...)؛ وإلا الرمز
+export const curName = (c) => NAMES[CODES[c] || c] || (CODES[c] || c);
 
 // بلا كسور أبداً: كل مبلغ يُعرض مقرَّباً إلى أقرب عدد صحيح
 const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });

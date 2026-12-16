@@ -261,3 +261,14 @@ details.cats summary { font-weight: 700; font-size: 16px; min-height: 44px; disp
 .mc-net { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; font-size: 15px; color: var(--muted); }
 .mc-net b { font-size: 18px; }
 .mc-net.pos b { color: var(--pos); } .mc-net.neg b { color: var(--neg); }
+
+/* بطاقة الفرد المفهومة */
+.mc-sum { font-size: 20px; font-weight: 800; margin: 8px 0 4px; padding: 8px 10px; border-radius: 10px; background: var(--chip); }
+.mc-sum.pos { color: var(--pos); } .mc-sum.neg { color: var(--neg); }
+.mc-miss { font-size: 13px; color: var(--accent); margin-bottom: 4px; }
+.mc-bal span { color: inherit; }
+.mc-eq { font-size: 14px; color: var(--muted); margin-top: -2px; }
+.mc-rows { margin-top: 4px; font-size: 14px; }
+.mc-rows div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; color: var(--muted); }
+.mc-rows b.pos { color: var(--pos); } .mc-rows b.neg { color: var(--neg); }
+.mc-zero { font-size: 13px; color: var(--muted); padding: 6px 0; border-top: 1px dashed var(--line); }

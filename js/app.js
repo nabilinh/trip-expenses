@@ -1,7 +1,7 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
 import { compute, settle, memberUsed, opInvolves, splitBy, currencyUsed, toC, sharers, statement } from './calc.js';
-import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode, localInput, fromLocalInput } from './util.js';
+import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode, curName, localInput, fromLocalInput } from './util.js';
 import * as sync from './sync.js';
 
 const DEFAULT_CURRENCIES = ['ر.س', '$', '€', 'دج', 'د.ت'];
@@ -324,28 +324,50 @@ function membersTables(r) {
   return paidTables(r) + sw + (asTable ? memberTableHtml(r) : memberCardsHtml(r));
 }
 
+// بطاقة الفرد تُقرأ كجملة: الخلاصة أولاً بعملة الحساب، ثم كل عملة بتفاصيلها (+ له / − عليه) وقيمتها بالدينار
+const balWord = (b) => (b > 0 ? 'له' : b < 0 ? 'عليه' : 'صفر');
+function memberLines(x, isPayer) {
+  const tr = x.moved - (x.setl || 0);
+  return [
+    ['أعطاني', x.given],
+    ['حُوّل إليه من عملة أخرى', x.exch > 0 ? x.exch : 0], ['حُوّل منه إلى عملة أخرى', x.exch < 0 ? x.exch : 0],
+    [isPayer ? 'سوّى عن الأفراد' : 'سُدّد عنه (تسوية)', x.setl || 0],
+    ['نُقل إليه', tr > 0 ? tr : 0], ['نُقل منه', tr < 0 ? tr : 0],
+    ['نصيبه من المصاريف المشتركة', -x.shared], ['مصاريفه الخاصة', -x.personal], ['أخذه نقداً', -x.taken],
+  ].filter(([, v]) => v);
+}
+function memberSummary(r, id) {
+  const nt = r.net[id] || { v: 0, rest: {} };
+  const acct = r.pot.acct;
+  const rest = Object.entries(nt.rest).map(([c, v]) => `${money(Math.abs(v))} ${curName(c)} ${v > 0 ? 'له' : 'عليه'}`);
+  return { v: nt.v, text: `الخلاصة: ${balWord(nt.v)}${nt.v ? ' ' + money(Math.abs(nt.v)) : ''} ${curName(acct).replace(/^ال/, '')}`, rest };
+}
 function memberCardsHtml(r) {
   const t = T();
+  const acct = r.pot.acct;
+  const payers = new Set(t.ops.filter((o) => o.type === 'settle').map((o) => o.payer));
   const cards = t.members.filter((m) => r.mem[m.id] && r.used.some((c) => r.mem[m.id][c])).map((m) => {
-    const curs = r.used.filter((c) => r.mem[m.id][c]);
-    const bal = curs.map((c) => {
+    const curs = r.used.filter((c) => r.mem[m.id][c]).sort((a, b) => (a === acct ? -1 : b === acct ? 1 : 0));
+    const sm = memberSummary(r, m.id);
+    const blocks = curs.map((c) => {
       const x = r.mem[m.id][c];
       const b = x.balance;
-      const d = [['المشترك', x.shared], ['الشخصي', x.personal], ['أعطاني', x.given], ['صرف عملة', x.exch], ['نقل', x.moved], ['أخذ', x.taken],
-        ['عُهدة عنده', (r.adv[m.id] || {})[c] || 0]].filter(([, v]) => v);
+      const lines = memberLines(x, payers.has(m.id));
+      if (!b) return `<div class="mc-zero">${curName(c)}: صفر${lines.length ? ` <span class="sub">(${lines.map(([k, v]) => `${k} ${money(Math.abs(v))}`).join('، ')})</span>` : ''}</div>`;
+      const inAcct = c !== acct && r.pot.rate[c] ? `<div class="mc-eq">= ${money(Math.abs(Math.round((b * r.pot.rate[c]) / 100) * 100))} ${curName(acct).replace(/^ال/, '')} <span class="sub">(بسعر ${+r.pot.rate[c].toFixed(2)})</span></div>` : '';
       return `<div class="mc-cur">
-        <div class="mc-bal ${b > 0 ? 'pos' : b < 0 ? 'neg' : ''}"><span>${b > 0 ? 'له' : b < 0 ? 'عليه' : 'صفر'}</span>
-          <b class="num">${b ? money(Math.abs(b)) : ''}</b> ${cur(c)}</div>
-        ${d.length ? `<div class="mc-det">${d.map(([k, v]) => `<span>${k} <b class="num">${money(v)}</b></span>`).join('')}</div>` : ''}</div>`;
+        <div class="mc-bal ${b > 0 ? 'pos' : 'neg'}"><span>ب${curName(c)}: ${balWord(b)}</span> <b class="num">${money(Math.abs(b))}</b> ${cur(c)}</div>
+        ${inAcct}
+        <div class="mc-rows">${lines.map(([k, v]) => `<div><span>${k}</span><b class="num ${v > 0 ? 'pos' : 'neg'}">${v > 0 ? '+' : '−'}${money(Math.abs(v))}</b></div>`).join('')}</div></div>`;
     }).join('');
-    const nt = r.net[m.id] || { v: 0, rest: {} };
-    const restTxt = Object.entries(nt.rest).map(([c, v]) => `${v > 0 ? '+' : '−'}${money(Math.abs(v))} ${esc(isoCode(c))}`).join(' ');
-    const netHtml = curs.length > 1 ? `<div class="mc-net ${nt.v > 0 ? 'pos' : nt.v < 0 ? 'neg' : ''}">الصافي ≈ ${nt.v > 0 ? 'له' : nt.v < 0 ? 'عليه' : ''} <b class="num">${money(Math.abs(nt.v))}</b> ${esc(isoCode(r.pot.acct))}${restTxt ? ` <span class="sub">و ${restTxt} (بلا سعر)</span>` : ''}</div>` : '';
     return `<section class="mcard"><div class="mc-top"><b class="mc-name" data-member="${esc(m.id)}">${esc(m.name)}</b>
         ${m.shares === false ? '<span class="sub">خارج «الكل»</span>' : ''}
-        <button class="btn sm" data-act="mStmtCard" data-id="${esc(m.id)}">الحركة ‹</button></div>${bal}${netHtml}</section>`;
+        <button class="btn sm" data-act="mStmtCard" data-id="${esc(m.id)}">الحركة ‹</button></div>
+      <div class="mc-sum ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}">${sm.text}</div>
+      ${sm.rest.length ? `<div class="mc-miss">لم تُحسب في الخلاصة: ${esc(sm.rest.join('، '))} — اكتب سعرها في «المزيد» ← أسعار الخزنة.</div>` : ''}
+      ${blocks}</section>`;
   }).join('');
-  return cards ? `<div class="mcards">${cards}</div><p class="hint">«له»: ما أعطاك أكثر من نصيبه. «عليه»: نصيبه أكثر مما أعطاك. اضغط مطولاً على الاسم للخيارات.</p>` : '';
+  return cards ? `<div class="mcards">${cards}</div><p class="hint"><b>له</b> = نُرجعه له. <b>عليه</b> = يدفعه. «+» يزيد ما له، «−» يزيد ما عليه. الخلاصة تجمع كل العملات بالدينار بسعر الخزنة.</p>` : '';
 }
 
 function memberTableHtml(r) {
@@ -1175,7 +1197,10 @@ function openMemberMenu(id) {
 function openStatement(id) {
   if (!shown()) return;
   const st = statement(T(), id);
-  const curs = Object.keys(st);
+  const r0 = compute(T());
+  const acct = r0.pot.acct;
+  const curs = Object.keys(st).sort((a, b) => (a === acct ? -1 : b === acct ? 1 : T().currencies.indexOf(a) - T().currencies.indexOf(b)));
+  const sm = memberSummary(r0, id);
   const sign = (v) => (v < 0 ? '−' : '') + money(Math.abs(v));
   const body = curs.length ? curs.map((c) => {
     let bal = 0;
@@ -1188,16 +1213,22 @@ function openStatement(id) {
           <div class="sub num">الرصيد ${sign(bal)}</div></div></li>`;
     }).reverse().join('');
     const fin = bal > 0 ? `<span class="pos">له ${money(bal)}</span>` : bal < 0 ? `<span class="neg">عليه ${money(-bal)}</span>` : 'صفر';
-    return `<div class="st-head"><span>${cur(c)}</span><b>${fin}</b></div><ul class="list">${rows}</ul>`;
+    const eq = c !== acct && bal && r0.pot.rate[c] ? ` <span class="sub">= ${money(Math.abs(Math.round((bal * r0.pot.rate[c]) / 100) * 100))} ${curName(acct).replace(/^ال/, '')}</span>` : '';
+    return `<div class="st-head"><span>ب${curName(c)} ${cur(c)}</span><b>${fin}${eq}</b></div><ul class="list">${rows}</ul>`;
   }).join('') : '<div class="empty">لا توجد حركة بعد.</div>';
-  showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2><p class="hint">الأحدث أولاً.</p>${body}
+  showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2>
+    <div class="mc-sum ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}">${sm.text}</div>
+    ${sm.rest.length ? `<div class="mc-miss">لم تُحسب في الخلاصة: ${esc(sm.rest.join('، '))}</div>` : ''}
+    <p class="hint">لكل عملة حركتها، الأحدث أولاً. «+» له، «−» عليه.</p>${body}
     <div class="bar"><button class="btn primary" data-act="mCopy" data-id="${esc(id)}">نسخ الحركة (واتساب)</button>
     <button class="btn" data-act="mMenu" data-id="${esc(id)}">رجوع</button></div>`);
 }
 
 function statementText(id) {
   const st = statement(T(), id);
-  const L = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `حتى ${dateTime(Date.now())}`];
+  const sm = memberSummary(compute(T()), id);
+  const L = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `حتى ${dateTime(Date.now())}`, '', `*${sm.text}*`];
+  if (sm.rest.length) L.push(`لم تُحسب في الخلاصة: ${sm.rest.join('، ')}`);
   for (const c in st) {
     let bal = 0;
     L.push('', `*${code(c)}*`);
@@ -1346,10 +1377,10 @@ function summaryText() {
   for (const m of t.members) {
     const cs = Object.entries(r.mem[m.id] || {});
     if (!cs.length) continue;
-    L.push(`*${m.name}*`);
+    L.push(`*${m.name}* — ${memberSummary(r, m.id).text}`);
     for (const [c, x] of cs) {
       const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
-      L.push(`  ${code(c)}: مشترك ${money(x.shared)}، شخصي ${money(x.personal)}، أعطى ${money(x.given)}${x.taken ? `، أخذ ${money(x.taken)}` : ''}${x.exch ? `، صرف ${money(x.exch)}` : ''}${x.moved ? `، نقل ${money(x.moved)}` : ''} ← ${bal}`);
+      L.push(`  ب${curName(c)}: ${bal} (${memberLines(x, false).map(([k, v]) => `${k} ${v > 0 ? '+' : '−'}${money(Math.abs(v))}`).join('، ')})`);
     }
   }
   const st = settle(t, r);
