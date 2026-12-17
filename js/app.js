@@ -537,6 +537,21 @@ function treasuryCard(r) {
     <div class="srow total"><span>المجموع ≈</span><b class="num">${money(sum)}</b><span class="sub">${curName(acct).replace(/^ال/, '')}</span></div>
     ${miss.length ? `<div class="mc-miss">بلا سعر: ${esc(miss.join('، '))}</div>` : ''}${trust ? '<div class="sub">يشمل أمانات (انظر أسفل)</div>' : ''}</section>`;
 }
+// ملخص ما أعطاني الفرد وما أخذه، بعملاته الأصلية (للشرح السريع: «أعطيتني كذا، وأخذت كذا»)
+function gaveTook(id) {
+  const g = {}, k = {};
+  const add = (o, c, v) => { o[c] = (o[c] || 0) + v; };
+  for (const op of T().ops) {
+    if (op.type === 'receipt' && op.from === id) add(g, op.currency, toC(op.amount));
+    else if (op.type === 'expense' && op.paidBy === id) add(g, op.currency, toC(op.amount));
+    else if (op.type === 'payout' && op.to === id && op.purpose !== 'advance') add(k, op.currency, toC(op.amount));
+  }
+  const fmt = (o) => T().currencies.filter((c) => o[c]).concat(Object.keys(o).filter((c) => !T().currencies.includes(c) && o[c]))
+    .map((c) => `<bdi>${money(o[c])} ${isoCode(c)}</bdi>`).join(" · ");
+  const G = fmt(g), K = fmt(k);
+  if (!G && !K) return '';
+  return `<span class="gt">${G ? `<span>أعطاني: <b>${G}</b></span>` : ''}${K ? `<span>أخذ: <b>${K}</b></span>` : ''}</span>`;
+}
 function membersCard(r) {
   const t = T();
   if (!shown() || !t.members.length) return '';
@@ -544,7 +559,7 @@ function membersCard(r) {
     const sm = memberSummary(r, m.id);
     return `<button type="button" class="srow mrow" data-act="mStmtCard" data-id="${esc(m.id)}">
       <span>${esc(m.name)}</span><b class="num ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}">${balWord(sm.v)} ${sm.v ? money(Math.abs(sm.v)) : ''}</b>
-      <span class="sub">${sm.rest.length ? '+ ' + esc(sm.rest.join('، ')) : '‹'}</span></button>`;
+      <span class="sub">${sm.rest.length ? '+ ' + esc(sm.rest.join('، ')) : '‹'}</span>${gaveTook(m.id)}</button>`;
   }).join('');
   if (!rows) return '';
   return `<section class="sumcard"><div class="sumhead"><h2>الأفراد</h2><span class="sub">الخلاصة بالدينار · اضغط للحركة</span></div>${rows}</section>`;

@@ -306,3 +306,5 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .htab[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
 .cash .lbl { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cash .cstm { min-height: 34px; font-size: 13px; }
+.srow .gt { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted, #666); margin-top: -4px; }
+.srow .gt b { font-size: 13px; font-weight: 700; color: var(--ink, inherit); }
