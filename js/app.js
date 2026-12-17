@@ -17,8 +17,8 @@ const TYPES = {
   count: 'جرد النقد',
   settle: 'تسوية',
   trust_in: 'أمانة مستلمة',
-  trust_out: 'تسليم أمانة',
-  trust_add: 'إضافة إلى أمانة',
+  trust_out: 'دفع من أمانة',
+  trust_add: 'استلام لأمانة',
 };
 
 const S = {
@@ -406,12 +406,12 @@ function cashMoves(c) {
       case 'trust_in': if (op.currency === c) { v = A(op.amount); title = 'أمانة من ' + (op.from || '—'); } break;
       case 'trust_add': {
         const tr = t.ops.find((x) => x.id === op.trustId);
-        if ((tr ? tr.currency : op.currency) === c) { v = A(op.amount); title = 'إضافة إلى أمانة ' + (tr?.from || '—'); }
+        if ((tr ? tr.currency : op.currency) === c) { v = A(op.amount); title = 'استلام لأمانة ' + (tr?.from || '—'); }
         break;
       }
       case 'trust_out': {
         const tr = t.ops.find((x) => x.id === op.trustId);
-        if ((tr ? tr.currency : op.currency) === c) { v = -A(op.amount); title = 'تسليم أمانة' + (tr?.to ? ' لـ ' + tr.to : ''); }
+        if ((tr ? tr.currency : op.currency) === c) { v = -A(op.amount); title = 'دفع من أمانة ' + (tr?.from || '—') + (op.note ? ' — ' + op.note : ''); }
         break;
       }
       case 'count': if (op.currency === c) { out.push({ op, count: A(op.counted) }); } continue;
@@ -448,14 +448,14 @@ function openTrustMenu() {
   const open = Object.values(r.trusts).filter((x) => x.remaining > 0).sort((a, b) => b.op.at - a.op.at);
   showPanel(`<h2>الأمانات</h2>
     <button class="btn primary wide" data-act="newTrust">＋ استلام أمانة جديدة</button>
-    ${open.length ? `<p class="hint">أو اختر أمانة لـ«تسليم / دفع» منها أو «استلام إضافي» لها:</p>
+    ${open.length ? `<p class="hint">أو اختر أمانة لـ«دفع منها» أو «استلام لها»:</p>
     <ul class="list">${open.map((x) => `<li class="st" data-act="trustOpen" data-id="${esc(x.op.id)}"><div class="grow">
       <div class="st-title">من ${esc(x.op.from || '—')} إلى ${esc(x.op.to || '—')}</div>
       <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}</div></div>
       <div class="st-amt"><div class="sub">الباقي</div><div class="num">${money(x.remaining)} ${cur(x.op.currency)}</div></div></li>`).join('')}</ul>` : '<p class="hint">لا توجد أمانات مفتوحة.</p>'}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
-// فتح أمانة: ملخصها وحركتها، و«تسليم / دفع منها» و«استلام إضافي لها»
+// فتح أمانة: ملخصها وحركتها، و«دفع منها» و«استلام لها»
 function openTrust(id) {
   const t = T(), r = compute(t);
   const tr = r.trusts[id];
@@ -465,7 +465,7 @@ function openTrust(id) {
   let bal = 0;
   const list = rows.map((o) => {
     const v = (o.type === 'trust_out' ? -1 : 1) * toC(o.amount); bal += v;
-    const title = o.type === 'trust_in' ? 'استلام الأمانة' : o.type === 'trust_add' ? 'استلام إضافي' : 'تسليم / دفع';
+    const title = o.type === 'trust_in' ? 'استلام (أول مرة)' : o.type === 'trust_add' ? 'استلام لها' : 'دفع منها';
     return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}</div>
       <div class="sub">${dateTime(o.at).slice(5)}${o.note ? ' · ' + esc(o.note) : ''}</div></div>
       <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))}</div><div class="sub num">${money(bal)}</div></div></li>`;
@@ -474,8 +474,9 @@ function openTrust(id) {
     <div class="mc-sum">الباقي: ${money(tr.remaining)} ${cur(c)}</div>
     <p class="sub">استُلم ${money(tr.amount + tr.added)} · سُلّم ${money(tr.delivered)}${tr.op.note ? ' · ' + esc(tr.op.note) : ''}</p>
     <div class="actions">
-      <button class="btn primary" data-act="deliver" data-id="${esc(id)}" ${tr.remaining > 0 ? '' : 'disabled'}>تسليم / دفع</button>
-      <button class="btn" data-act="trustAdd" data-id="${esc(id)}">＋ استلام إضافي</button></div>
+      <button class="btn primary" data-act="deliver" data-id="${esc(id)}" ${tr.remaining > 0 ? '' : 'disabled'}>− دفع منها</button>
+      <button class="btn" data-act="trustAdd" data-id="${esc(id)}">＋ استلام لها</button></div>
+    <p class="hint">«دفع منها»: مبلغ يخرج من يدك من مال الأمانة (لمستحق أو لصاحبها) فينقص الباقي. «استلام لها»: مبلغ جديد يعطيك إياه صاحبها لنفس الأمانة فيزيد الباقي.</p>
     <ul class="list">${list}</ul>
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
@@ -484,7 +485,7 @@ function openTrust(id) {
 function delConfirm(op, step2, a2, aDo, aNo) {
   const t = T();
   const n = op.type === 'trust_in' ? t.ops.filter((o) => o.trustId === op.id).length : 0;
-  const what = `هذه العملية${n ? ` ومعها ${n} تسليم وإضافة` : ''}`;
+  const what = `هذه العملية${n ? ` ومعها ${n} دفع واستلام` : ''}`;
   return step2
     ? `<div class="confirm danger2">تأكيد أخير: حذف ${what}؟
         <button class="btn danger" data-act="${aDo}" data-id="${esc(op.id)}">تأكيد الحذف</button>
@@ -736,11 +737,11 @@ function opLine(op, r) {
     case 'trust_in': return { title: `أمانة من ${op.from || '—'} إلى ${op.to || '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_add': {
       const tr = r.trusts[op.trustId];
-      return { title: `إضافة إلى أمانة ${tr ? tr.op.from || '—' : '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(tr ? tr.op.currency : op.currency)}`, cls: 'muted' };
+      return { title: `استلام لأمانة ${tr ? tr.op.from || '—' : '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(tr ? tr.op.currency : op.currency)}`, cls: 'muted' };
     }
     case 'trust_out': {
       const tr = r.trusts[op.trustId];
-      return { title: `تسليم أمانة إلى ${tr ? tr.op.to || '—' : '—'}`, sub: op.note || '', amt: `−${money(toC(op.amount))} ${cur(tr ? tr.op.currency : op.currency)}`, cls: 'muted' };
+      return { title: `دفع من أمانة ${tr ? tr.op.from || '—' : '—'}${tr && tr.op.to ? ' (' + tr.op.to + ')' : ''}`, sub: op.note || '', amt: `−${money(toC(op.amount))} ${cur(tr ? tr.op.currency : op.currency)}`, cls: 'muted' };
     }
   }
   return { title: '?', sub: '', amt: '' };
@@ -1124,8 +1125,9 @@ function openSheet(type, op = null, extra = {}) {
     const left = tr.remaining + (op ? (add ? -1 : 1) * toC(op.amount) : 0); // الباقي بدون هذه العملية
     S.sheet.max = left; S.sheet.trustId = trustId;
     body = `<p class="hint">أمانة من <b>${esc(tr.op.from || '—')}</b> إلى <b>${esc(tr.op.to || '—')}</b> — الباقي ${money(left)} ${cur(tr.op.currency)}</p>
-      ${amt('fAmount', op ? op.amount : add ? '' : left / 100, add ? `المبلغ المستلَم الإضافي (${esc(code(tr.op.currency))})` : `المبلغ المسلَّم أو المدفوع (${esc(code(tr.op.currency))})`)}
-      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+      ${amt('fAmount', op ? op.amount : '', add ? `المبلغ الذي استلمته لها (${esc(code(tr.op.currency))})` : `المبلغ الذي دفعته منها (${esc(code(tr.op.currency))})`)}
+      <p class="hint">${add ? '＋ يدخل يدك ويزيد باقي الأمانة.' : '− يخرج من يدك وينقص باقي الأمانة.'}</p>
+      <label class="field">${add ? 'ملاحظة' : 'لمن دُفعت؟ (ملاحظة)'}<input id="fNote" value="${esc(op?.note)}" maxlength="80" placeholder="${add ? '' : 'مثلاً: فلان، أو سلّمتها لصاحبها'}"></label>`;
   }
 
   sheetEl.innerHTML = `<form class="panel" data-form="sheet" novalidate>
