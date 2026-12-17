@@ -304,3 +304,5 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .htabs::-webkit-scrollbar { display: none; }
 .htab { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--line); background: var(--card); font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
 .htab[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.cash .lbl { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cash .cstm { min-height: 34px; font-size: 13px; }

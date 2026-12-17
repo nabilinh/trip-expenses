@@ -227,7 +227,7 @@ function viewHome() {
     const x = r.cash[c] || { total: 0, received: 0, spent: 0, exIn: 0, exOut: 0, trust: 0 };
     const ex = x.exIn - x.exOut;
     return `<section class="cash${c === (t.acct || t.defaultCurrency) ? ' small' : ''}">
-      <div class="lbl">في يدي ${cur(c)}</div>
+      <div class="lbl">في يدي ${cur(c)}<button type="button" class="btn sm cstm" data-act="cashStmt" data-c="${esc(c)}">الحركة ‹</button></div>
       <div class="big ${x.total < 0 ? 'neg' : ''}">${money(x.total)}</div>
       <dl>
         <div><dt>المستلم</dt><dd>${money(x.received)}</dd></div>
@@ -373,6 +373,62 @@ function costHtml(r) {
     ${pend.length ? `<p class="hint">مصاريف لم تُقسَّم بعد (لا تُنسب لأحد حتى تقسّمها): ${esc(missText(pendT))}</p>` : ''}
     <p class="hint">اضغط اسم فرد لترى مصاريفه واحداً واحداً.</p></details>`;
 }
+// حركة الخزنة لعملة واحدة: كل ما دخل وخرج من النقد في يدي، والرصيد بعد كل عملية (للقراءة فقط)
+function cashMoves(c) {
+  const t = T(), r = compute(t);
+  const out = [];
+  for (const op of [...t.ops].sort((a, b) => a.at - b.at)) {
+    const A = (x) => toC(x);
+    let v = 0, title = opLine(op, r).title, note = '';
+    switch (op.type) {
+      case 'receipt': if (op.currency === c) { v = A(op.amount); title = 'استلام من ' + (nameOf(op.from) || '—'); } break;
+      case 'expense':
+        if (op.currency !== c) break;
+        if (op.paidBy) note = 'من جيب ' + nameOf(op.paidBy) + ' — لا يمس الخزنة';
+        else if (op.fromAdv) note = 'من عُهدة ' + nameOf(op.fromAdv) + ' — لا يمس الخزنة';
+        else v = -A(op.amount);
+        title = (op.desc || 'مصروف');
+        break;
+      case 'exchange':
+        if (op.fromCurrency === c) { v -= A(op.fromAmount); title = `صرف ${money(A(op.fromAmount))} ${isoCode(c)} ← ${money(A(op.toAmount))} ${isoCode(op.toCurrency)}`; }
+        if (op.toCurrency === c) { v += A(op.toAmount); title = `صرف ${money(A(op.fromAmount))} ${isoCode(op.fromCurrency)} ← ${money(A(op.toAmount))} ${isoCode(c)}`; }
+        break;
+      case 'payout': if (op.currency === c) { v = -A(op.amount); title = (op.purpose === 'advance' ? 'عُهدة لـ ' : 'دفع لـ ') + nameOf(op.to); } break;
+      case 'adv_return': if (op.currency === c) { v = A(op.amount); title = 'إرجاع عُهدة من ' + nameOf(op.from); } break;
+      case 'trust_in': if (op.currency === c) { v = A(op.amount); title = 'أمانة من ' + (op.from || '—'); } break;
+      case 'trust_out': {
+        const tr = t.ops.find((x) => x.id === op.trustId);
+        if ((tr ? tr.currency : op.currency) === c) { v = -A(op.amount); title = 'تسليم أمانة' + (tr?.to ? ' لـ ' + tr.to : ''); }
+        break;
+      }
+      case 'count': if (op.currency === c) { out.push({ op, count: A(op.counted) }); } continue;
+      default: continue;
+    }
+    if (!v && !note) continue;
+    out.push({ op, v, title, note });
+  }
+  let bal = 0;
+  for (const x of out) { if (x.count != null) { x.diff = x.count - bal; x.bal = bal; } else { bal += x.v; x.bal = bal; } }
+  return out;
+}
+function openCashStmt(c) {
+  const rows = cashMoves(c);
+  const ins = rows.reduce((s, x) => s + (x.v > 0 ? x.v : 0), 0), outs = rows.reduce((s, x) => s + (x.v < 0 ? -x.v : 0), 0);
+  const last = rows.length ? rows[rows.length - 1].bal : 0;
+  showPanel(`<h2>حركة الخزنة ${cur(c)}</h2>
+    <div class="mc-sum">الرصيد الآن: ${money(last)}</div>
+    <p class="sub">دخل ${money(ins)} · خرج ${money(outs)} · الأحدث أولاً. للقراءة فقط.</p>
+    <ul class="list">${[...rows].reverse().map((x) => x.count != null
+      ? `<li class="st carry"><div class="grow"><div class="st-title">جرد: عددتُ ${money(x.count)}</div>
+          <div class="sub">${dateTime(x.op.at).slice(5)} · ${x.diff ? (x.diff > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(x.diff)) : 'مطابق ✓'}</div></div>
+          <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${money(x.bal)}</div></div></li>`
+      : `<li class="st"><div class="grow"><div class="st-title">${esc(x.title)}</div>
+          <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
+          <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'}</div>
+          <div class="sub num">${money(x.bal)}</div></div></li>`).join('')}</ul>
+    <button class="btn" data-act="closeSheet">إغلاق</button>`);
+}
+
 function openCost(id) {
   if (!shown()) return;
   const r = compute(T());
@@ -401,7 +457,7 @@ function treasuryCard(r) {
     if (c === acct) sum += v;
     else if (r.pot.rate[c]) { const d = Math.round((v * r.pot.rate[c]) / 100) * 100; sum += d; eq = `≈ ${money(d)}`; }
     else if (v) miss.push(`${money(v)} ${isoCode(c)}`);
-    return `<div class="srow"><span>${cur(c)}</span><b class="num ${v < 0 ? 'neg' : ''}">${money(v)}</b><span class="sub num">${eq}</span></div>`;
+    return `<button type="button" class="srow mrow" data-act="cashStmt" data-c="${esc(c)}"><span>${cur(c)}</span><b class="num ${v < 0 ? 'neg' : ''}">${money(v)}</b><span class="sub num">${eq || '‹'}</span></button>`;
   }).join('');
   const trust = list.reduce((s, c) => s + ((r.cash[c] || {}).trust ? 1 : 0), 0);
   return `<section class="sumcard"><div class="sumhead"><h2>في الخزنة</h2><span class="sub">بالدينار</span></div>${rows}
@@ -1655,6 +1711,7 @@ main.addEventListener('click', async (e) => {
     case 'memView': localStorage.setItem('memView', b.dataset.v); break;
     case 'mStmtCard': openStatement(id); return;
     case 'costGo': openCost(b.dataset.id); return;
+    case 'cashStmt': openCashStmt(b.dataset.c); return;
     case 'hTab': localStorage.setItem('homeTab', b.dataset.h); window.scrollTo(0, 0); break;
     case 'fCur': S.fCur = b.dataset.f; break;
     case 'fMem': S.fMem = b.dataset.f; break;
