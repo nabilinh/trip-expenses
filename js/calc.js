@@ -140,7 +140,7 @@ export function compute(trip) {
   for (const op of trip.ops) {
     if (op.type === 'trust_in') {
       C(op.currency).trustIn += toC(op.amount);
-      trusts[op.id] = { op, delivered: 0 };
+      trusts[op.id] = { op, delivered: 0, added: 0 };
     }
   }
 
@@ -223,6 +223,13 @@ export function compute(trip) {
         M(op.to, op.currency).moved += a;
         break;
       }
+      case 'trust_add': { // استلام إضافي لأمانة موجودة: يدخل النقد ويزيد الأمانة
+        const a = toC(op.amount);
+        const tr = trusts[op.trustId];
+        C(tr ? tr.op.currency : op.currency).trustIn += a;
+        if (tr) tr.added += a;
+        break;
+      }
       case 'trust_out': {
         const a = toC(op.amount);
         const tr = trusts[op.trustId];
@@ -250,7 +257,7 @@ export function compute(trip) {
   for (const id in trusts) {
     const t = trusts[id];
     t.amount = toC(t.op.amount);
-    t.remaining = t.amount - t.delivered;
+    t.remaining = t.amount + t.added - t.delivered;
   }
 
   // العملات المستعملة بترتيب قائمة الرحلة

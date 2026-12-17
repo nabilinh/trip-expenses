@@ -18,6 +18,7 @@ const TYPES = {
   settle: 'تسوية',
   trust_in: 'أمانة مستلمة',
   trust_out: 'تسليم أمانة',
+  trust_add: 'إضافة إلى أمانة',
 };
 
 const S = {
@@ -164,7 +165,7 @@ async function restore(recId, quiet) {
   const rec = t.deleted.find((d) => d.id === recId);
   if (!rec) return;
   if (rec.ops) {
-    const orphan = rec.ops.find((o) => o.type === 'trust_out' && !rec.ops.some((x) => x.id === o.trustId) && !t.ops.some((x) => x.id === o.trustId));
+    const orphan = rec.ops.find((o) => (o.type === 'trust_out' || o.type === 'trust_add') && !rec.ops.some((x) => x.id === o.trustId) && !t.ops.some((x) => x.id === o.trustId));
     if (orphan) return toast('استرجع الأمانة أولاً');
     for (const o of rec.ops) if (!t.ops.some((x) => x.id === o.id)) t.ops.push(o);
   }
@@ -259,7 +260,7 @@ function viewHome() {
     <li class="row"><div class="grow"><b>${esc(x.op.from || '—')}</b> ← ${esc(x.op.to || '—')}
       ${x.op.note ? `<div class="sub">${esc(x.op.note)}</div>` : ''}</div>
       <div class="num">${money(x.remaining)} ${cur(x.op.currency)}</div>
-      <button class="btn sm" data-act="deliver" data-id="${esc(x.op.id)}">تسليم</button></li>`).join('')}</ul>` : '';
+      <button class="btn sm" data-act="trustOpen" data-id="${esc(x.op.id)}">فتح ‹</button></li>`).join('')}</ul>` : '';
 
   const advRows = [];
   for (const m of t.members) for (const c in r.adv[m.id] || {}) if (r.adv[m.id][c]) advRows.push([m, c, r.adv[m.id][c]]);
@@ -397,6 +398,11 @@ function cashMoves(c) {
       case 'payout': if (op.currency === c) { v = -A(op.amount); title = (op.purpose === 'advance' ? 'عُهدة لـ ' : 'دفع لـ ') + nameOf(op.to); } break;
       case 'adv_return': if (op.currency === c) { v = A(op.amount); title = 'إرجاع عُهدة من ' + nameOf(op.from); } break;
       case 'trust_in': if (op.currency === c) { v = A(op.amount); title = 'أمانة من ' + (op.from || '—'); } break;
+      case 'trust_add': {
+        const tr = t.ops.find((x) => x.id === op.trustId);
+        if ((tr ? tr.currency : op.currency) === c) { v = A(op.amount); title = 'إضافة إلى أمانة ' + (tr?.from || '—'); }
+        break;
+      }
       case 'trust_out': {
         const tr = t.ops.find((x) => x.id === op.trustId);
         if ((tr ? tr.currency : op.currency) === c) { v = -A(op.amount); title = 'تسليم أمانة' + (tr?.to ? ' لـ ' + tr.to : ''); }
@@ -427,6 +433,31 @@ function openCashStmt(c) {
           <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
           <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'}</div>
           <div class="sub num">${money(x.bal)}</div></div></li>`).join('')}</ul>
+    <button class="btn" data-act="closeSheet">إغلاق</button>`);
+}
+
+// فتح أمانة: ملخصها وحركتها، و«تسليم / دفع منها» و«استلام إضافي لها»
+function openTrust(id) {
+  const t = T(), r = compute(t);
+  const tr = r.trusts[id];
+  if (!tr) return toast('الأمانة غير موجودة');
+  const c = tr.op.currency;
+  const rows = [tr.op, ...t.ops.filter((o) => o.trustId === id)].sort((a, b) => a.at - b.at);
+  let bal = 0;
+  const list = rows.map((o) => {
+    const v = (o.type === 'trust_out' ? -1 : 1) * toC(o.amount); bal += v;
+    const title = o.type === 'trust_in' ? 'استلام الأمانة' : o.type === 'trust_add' ? 'استلام إضافي' : 'تسليم / دفع';
+    return `<li class="st"><div class="grow"><div class="st-title">${title}</div>
+      <div class="sub">${dateTime(o.at).slice(5)}${o.note ? ' · ' + esc(o.note) : ''}</div></div>
+      <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))}</div><div class="sub num">${money(bal)}</div></div></li>`;
+  }).reverse().join('');
+  showPanel(`<h2>أمانة من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}</h2>
+    <div class="mc-sum">الباقي: ${money(tr.remaining)} ${cur(c)}</div>
+    <p class="sub">استُلم ${money(tr.amount + tr.added)} · سُلّم ${money(tr.delivered)}${tr.op.note ? ' · ' + esc(tr.op.note) : ''}</p>
+    <div class="actions">
+      <button class="btn primary" data-act="deliver" data-id="${esc(id)}" ${tr.remaining > 0 ? '' : 'disabled'}>تسليم / دفع</button>
+      <button class="btn" data-act="trustAdd" data-id="${esc(id)}">＋ استلام إضافي</button></div>
+    <ul class="list">${list}</ul>
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
@@ -629,6 +660,10 @@ function opLine(op, r) {
     case 'adv_return': return { title: `إرجاع عُهدة من ${nameOf(op.from)}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'transfer': return { title: `من ${nameOf(op.from)} إلى ${nameOf(op.to)}`, sub: op.note || '', amt: `${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_in': return { title: `أمانة من ${op.from || '—'} إلى ${op.to || '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
+    case 'trust_add': {
+      const tr = r.trusts[op.trustId];
+      return { title: `إضافة إلى أمانة ${tr ? tr.op.from || '—' : '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(tr ? tr.op.currency : op.currency)}`, cls: 'muted' };
+    }
     case 'trust_out': {
       const tr = r.trusts[op.trustId];
       return { title: `تسليم أمانة إلى ${tr ? tr.op.to || '—' : '—'}`, sub: op.note || '', amt: `−${money(toC(op.amount))} ${cur(tr ? tr.op.currency : op.currency)}`, cls: 'muted' };
@@ -679,7 +714,7 @@ const norm = (x) => String(x || '').toLowerCase()
   .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬]/g, '');
 const stripTags = (h) => String(h).replace(/<[^>]*>/g, ' ');
 const opCurs = (op, r) => op.type === 'exchange' || op.type === 'convert' ? [op.fromCurrency, op.toCurrency]
-  : op.type === 'trust_out' && r.trusts[op.trustId] ? [r.trusts[op.trustId].op.currency] : [op.currency];
+  : (op.type === 'trust_out' || op.type === 'trust_add') && r.trusts[op.trustId] ? [r.trusts[op.trustId].op.currency] : [op.currency];
 function opText(op, r) {
   const l = opLine(op, r);
   const t = T();
@@ -753,7 +788,7 @@ function opsListHtml() {
     let extra = '';
     if (isOpen && S.confirm === 'op:' + op.id) {
       const n = op.type === 'trust_in' ? t.ops.filter((o) => o.trustId === op.id).length : 0;
-      extra = `<div class="confirm">حذف هذه العملية${n ? ` ومعها ${n} تسليم` : ''}؟
+      extra = `<div class="confirm">حذف هذه العملية${n ? ` ومعها ${n} تسليم وإضافة` : ''}؟
         <button class="btn danger" data-act="delOp" data-id="${esc(op.id)}">نعم، احذف</button>
         <button class="btn" data-act="cancel">إلغاء</button></div>`;
     } else if (isOpen) {
@@ -761,7 +796,7 @@ function opsListHtml() {
       extra = `<div class="opacts">
         ${op.type === 'expense' ? `<button class="btn" data-act="repeatOp" data-id="${esc(op.id)}">تكرار</button>` : ''}
         ${op.type === 'count' || op.type === 'settle' ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
-        ${tr && tr.remaining > 0 ? `<button class="btn" data-act="deliver" data-id="${esc(op.id)}">تسليم</button>` : ''}
+        ${tr ? `<button class="btn" data-act="trustOpen" data-id="${esc(op.id)}">فتح الأمانة</button>` : ''}
         ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn" data-act="countFix" data-id="${esc(op.id)}">سجّل الفرق مصروفاً</button>` : ''}
         <button class="btn danger-o" data-act="askDel" data-id="${esc(op.id)}">حذف</button></div>`;
     }
@@ -1008,16 +1043,16 @@ function openSheet(type, op = null, extra = {}) {
       <label class="field">من<input id="fFrom" value="${esc(op?.from)}" maxlength="40" placeholder="صاحب الأمانة"></label>
       <label class="field">إلى<input id="fTo" value="${esc(op?.to)}" maxlength="40" placeholder="من سأسلّمها له"></label>
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
-  } else if (type === 'trust_out') {
+  } else if (type === 'trust_out' || type === 'trust_add') {
     const r = compute(t);
     const trustId = op ? op.trustId : extra.trustId;
     const tr = r.trusts[trustId];
     if (!tr) { toast('الأمانة غير موجودة'); S.sheet = null; return; }
-    const max = tr.remaining + (op ? toC(op.amount) : 0);
-    S.sheet.max = max;
-    S.sheet.trustId = trustId;
-    body = `<p class="hint">أمانة من <b>${esc(tr.op.from || '—')}</b> إلى <b>${esc(tr.op.to || '—')}</b> — الباقي ${money(max)} ${cur(tr.op.currency)}</p>
-      ${amt('fAmount', op ? op.amount : max / 100, `المبلغ المسلَّم (${esc(code(tr.op.currency))})`)}
+    const add = type === 'trust_add';
+    const left = tr.remaining + (op ? (add ? -1 : 1) * toC(op.amount) : 0); // الباقي بدون هذه العملية
+    S.sheet.max = left; S.sheet.trustId = trustId;
+    body = `<p class="hint">أمانة من <b>${esc(tr.op.from || '—')}</b> إلى <b>${esc(tr.op.to || '—')}</b> — الباقي ${money(left)} ${cur(tr.op.currency)}</p>
+      ${amt('fAmount', op ? op.amount : add ? '' : left / 100, add ? `المبلغ المستلَم الإضافي (${esc(code(tr.op.currency))})` : `المبلغ المسلَّم أو المدفوع (${esc(code(tr.op.currency))})`)}
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
   }
 
@@ -1165,8 +1200,9 @@ function submitSheet() {
   } else {
     const amount = parseAmount(val('fAmount'));
     if (!(amount > 0)) return err('اكتب المبلغ');
-    if (type === 'trust_out') {
-      if (toC(amount) > S.sheet.max) return err(`أكثر من الباقي (${money(S.sheet.max)})`);
+    if (type === 'trust_out' || type === 'trust_add') {
+      if (type === 'trust_out' && toC(amount) > S.sheet.max) return err(`أكثر من الباقي (${money(S.sheet.max)})`);
+      if (type === 'trust_add' && S.sheet.max + toC(amount) < 0) return err('سُلّم من الأمانة أكثر من هذا؛ عدّل التسليمات أولاً');
       const tr = t.ops.find((o) => o.id === S.sheet.trustId);
       data = { amount, trustId: S.sheet.trustId, currency: tr.currency, note: val('fNote') };
     } else {
@@ -1293,6 +1329,8 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mStmt') openStatement(mid);
   if (b.dataset.act === 'repeat') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', o, { copy: true }); }
   if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
+  if (b.dataset.act === 'deliver') openSheet('trust_out', null, { trustId: mid });
+  if (b.dataset.act === 'trustAdd') openSheet('trust_add', null, { trustId: mid });
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
   if (b.dataset.act === 'stU') { openStatement(mid, !S.stU); return; }
@@ -1655,6 +1693,7 @@ function csvText() {
     if (o.type === 'adv_return') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), '']);
     if (o.type === 'settle') for (const [id, v] of Object.entries(o.parts || {})) rows.push([dateTime(o.at), TYPES[o.type], o.note, v, isoCode(o.currency), nameOf(o.payer), nameOf(id)]);
     if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), nameOf(o.to)]);
+    if (o.type === 'trust_add') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(tr ? tr.op.currency : o.currency), tr ? tr.op.from : '', tr ? tr.op.to : '']);
     if (o.type === 'trust_out') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(tr ? tr.op.currency : o.currency), tr ? tr.op.from : '', tr ? tr.op.to : '']);
   }
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n');
@@ -1699,6 +1738,8 @@ main.addEventListener('click', async (e) => {
     case 'tab': S.tab = b.dataset.tab; break;
     case 'new': openSheet(b.dataset.type); return;
     case 'deliver': openSheet('trust_out', null, { trustId: id }); return;
+    case 'trustAdd': openSheet('trust_add', null, { trustId: id }); return;
+    case 'trustOpen': openTrust(id); return;
     case 'count': openCount(); return;
     case 'askSettle': openSettle(id, b.dataset.c); return;
     case 'repeatOp': { const o = t.ops.find((x) => x.id === id); if (o) openSheet('expense', o, { copy: true }); return; }
