@@ -327,13 +327,18 @@ function catsHtml() {
 function costRows(r, id) {
   const t = T(), acct = r.pot.acct, rate = r.pot.rate;
   const toA = (c, v) => (c === acct ? v : rate[c] ? Math.round((v * rate[c]) / 100) * 100 : null);
+  const shr = sharers(t);
+  const idsOfOp = (op) => op.mode === 'all' ? shr : op.ids || [];
   const rows = [];
   for (const op of t.ops) {
     if (op.type === 'expense') {
       if (op.mode === 'later') continue;
+      // «المشترك» = ما كان على «الكل» فقط (فيتساوى للجميع)؛ ما كان على بعض الأفراد أو على واحد = «الخاص»
+      const all = op.mode === 'all' || (op.mode !== 'custom' && !op.common && (op.ids || []).length === shr.length && shr.every((x) => op.ids.includes(x)));
       for (const p of partsOf(t, op)) {
         if (p.id !== id) continue;
-        rows.push({ op, key: p.key, c: op.currency, v: p.cents, d: toA(op.currency, p.cents), title: op.desc || 'مصروف' });
+        const key = p.key === 'shared' && (all || op.common) ? 'shared' : p.key === 'shared' ? 'some' : 'personal';
+        rows.push({ op, key, c: op.currency, v: p.cents, d: toA(op.currency, p.cents), title: op.desc || 'مصروف', with: key === 'some' ? idsOfOp(op).filter((x) => x !== id).map(nameOf).join('، ') : '' });
       }
     } else if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) {
       const a = toC(op.amount);
@@ -367,7 +372,7 @@ function costHtml(r) {
   const pend = T().ops.filter((o) => o.type === 'expense' && o.mode === 'later');
   const pendT = {}; for (const o of pend) pendT[o.currency] = (pendT[o.currency] || 0) + toC(o.amount);
   return `<details class="cats fold" data-fold="cost" ${S.fold?.cost ? 'open' : ''}><summary>تكلفة الرحلة على كل فرد</summary>
-    <p class="hint">كل ما صُرف عليه بالدينار، دفعه من دفع، سُجّل في المحل أم لا. «الخاص» = مصاريفه الخاصة والنقد الذي أخذه لنفسه.</p>
+    <p class="hint">كل ما صُرف عليه بالدينار، دفعه من دفع، سُجّل في المحل أم لا. «المشترك» = نصيبه مما كان على «الكل»، وهو نفسه للجميع. «الخاص» = ما كان عليه وحده أو مع بعض الأفراد فقط، والنقد الذي أخذه لنفسه.</p>
     <table class="ctbl"><thead><tr><th>الفرد</th><th>نصيبه المشترك</th><th>الخاص</th><th>المجموع</th></tr></thead><tbody>
     ${tb.map((x) => `<tr data-act="costGo" data-id="${esc(x.m.id)}"><td>${esc(x.m.name)} ‹</td><td class="num">${money(x.shared)}</td><td class="num">${money(x.own)}</td><td class="num"><b>${money(x.total)}</b></td></tr>`).join('')}
     </tbody><tfoot><tr><td>المجموع</td><td class="num">${money(S1.shared)}</td><td class="num">${money(S1.own)}</td><td class="num"><b>${money(S1.total)}</b></td></tr></tfoot></table>
@@ -507,13 +512,13 @@ function openCost(id) {
   const r = compute(T());
   const rows = costRows(r, id);
   const x = costTable(r).find((y) => y.m.id === id) || { shared: 0, own: 0, total: 0, miss: {} };
-  const tag = { shared: 'نصيبه من المشترك', personal: 'خاص', cash: 'خاص — نقد' };
+  const tag = { shared: 'نصيبه من المشترك (الكل)', some: 'خاص — مع ', personal: 'خاص به وحده', cash: 'خاص — نقد' };
   showPanel(`<h2>تكلفة الرحلة على ${esc(nameOf(id))}</h2>
     <div class="mc-sum">المجموع: ${money(x.total)} دينار</div>
     <p class="sub">نصيبه المشترك ${money(x.shared)} · الخاص ${money(x.own)}</p>
     ${Object.keys(x.miss).length ? `<p class="mc-miss">لم تُحسب (بلا سعر): ${esc(missText(x.miss))}</p>` : ''}
     <ul class="list">${rows.map((w) => `<li class="st" data-act="opOpen" data-id="${esc(w.op.id)}"><div class="grow"><div class="st-title">${esc(w.title)}</div>
-      <div class="sub">${dateTime(w.op.at).slice(5)} · ${tag[w.key]}${w.c !== r.pot.acct ? ` · ${money(w.v)} ${isoCode(w.c)}` : ''}</div></div>
+      <div class="sub">${dateTime(w.op.at).slice(5)} · ${tag[w.key]}${w.key === 'some' ? esc(w.with) : ''}${w.c !== r.pot.acct ? ` · ${money(w.v)} ${isoCode(w.c)}` : ''}</div></div>
       <div class="st-amt"><div class="num">${w.d == null ? '—' : money(w.d)}</div></div></li>`).join('')}</ul>
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
