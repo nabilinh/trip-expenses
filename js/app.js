@@ -278,10 +278,22 @@ function viewHome() {
     ? `<div class="empty">ابدأ بإضافة أفراد العائلة.<button class="btn primary" data-act="tab" data-tab="people">إضافة الأفراد</button></div>`
     : '';
 
-  return `${actions1}${treasuryCard(r)}${membersCard(r)}${actions}${empty}${pendingSplit}${advHtml}${trustsHtml}
-    <details class="fold" data-fold="cash" ${S.fold?.cash ? 'open' : ''}><summary>تفاصيل الخزنة (كل عملة)</summary>${cards}</details>
-    ${membersTables(r)}${costHtml(r)}${catsHtml()}
+  // قائمة أفقية: كل قسم في صفحته بدل صفحة طويلة
+  const tabs = [['sum', 'الملخص'], ['cash', 'الخزنة'], ...(shown() && t.members.length ? [['mem', 'الأفراد'], ['cost', 'التكلفة']] : []),
+    ...(t.ops.some((o) => o.type === 'expense' && o.cat) ? [['cats', 'التصنيفات']] : [])];
+  let h = localStorage.getItem('homeTab') || 'sum';
+  if (!tabs.some(([k]) => k === h)) h = 'sum';
+  const bar = `<nav class="htabs">${tabs.map(([k, l]) => `<button type="button" class="htab" data-act="hTab" data-h="${k}" aria-pressed="${k === h}">${l}${k === 'cash' && (pending.length || advRows.length) ? ' •' : ''}</button>`).join('')}</nav>`;
+  const open = (x) => x.replace('<details', '<details open');
+  let body;
+  if (h === 'cash') body = `${cards}${advHtml}${trustsHtml}`;
+  else if (h === 'mem') body = membersTables(r);
+  else if (h === 'cost') body = open(costHtml(r)) || '<p class="hint">لا مصاريف بعد.</p>';
+  else if (h === 'cats') body = open(catsHtml());
+  else body = `${actions1}${treasuryCard(r)}${membersCard(r)}${actions}${empty}${pendingSplit}
+    ${pending.length ? `<button type="button" class="btn wide" data-act="hTab" data-h="cash">أمانات لم تُسلَّم (${pending.length}) ‹</button>` : ''}
     ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
+  return bar + body;
 }
 
 // المصاريف حسب التصنيف لكل عملة: [{c, total, rows:[[cat, cents]]}]
@@ -1643,6 +1655,7 @@ main.addEventListener('click', async (e) => {
     case 'memView': localStorage.setItem('memView', b.dataset.v); break;
     case 'mStmtCard': openStatement(id); return;
     case 'costGo': openCost(b.dataset.id); return;
+    case 'hTab': localStorage.setItem('homeTab', b.dataset.h); window.scrollTo(0, 0); break;
     case 'fCur': S.fCur = b.dataset.f; break;
     case 'fMem': S.fMem = b.dataset.f; break;
     case 'fDays': S.fDays = b.dataset.f; break;

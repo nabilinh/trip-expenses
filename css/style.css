@@ -297,3 +297,10 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .ctbl tbody tr { cursor: pointer; }
 .ctbl tfoot td { font-weight: 700; border-bottom: 0; }
 .ctbl .num { text-align: start; white-space: nowrap; }
+
+/* القائمة الأفقية في الرئيسية */
+.htabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; position: sticky; top: var(--toph, 60px); z-index: 4;
+  background: var(--bg); margin: -14px -14px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.htabs::-webkit-scrollbar { display: none; }
+.htab { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--line); background: var(--card); font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
+.htab[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
