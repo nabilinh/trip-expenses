@@ -249,7 +249,7 @@ function viewHome() {
     <button class="btn" data-act="new" data-type="receipt">＋ استلام</button></div>`;
   const actions = `<div class="actions three">
     <button class="btn" data-act="new" data-type="exchange">صرف عملة</button>
-    <button class="btn" data-act="new" data-type="trust_in">أمانة</button>
+    <button class="btn" data-act="trustMenu">أمانة</button>
     <button class="btn" data-act="new" data-type="payout">دفع لفرد</button>
     <button class="btn" data-act="new" data-type="transfer">نقل بين حسابين</button>
     <button class="btn" data-act="new" data-type="convert">تحويل رصيد</button>
@@ -442,6 +442,19 @@ function openCashStmt(c) {
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
+// زر «أمانة»: أمانة جديدة (استلام)، أو اختيار أمانة مفتوحة للدفع منها أو الاستلام الإضافي لها
+function openTrustMenu() {
+  const r = compute(T());
+  const open = Object.values(r.trusts).filter((x) => x.remaining > 0).sort((a, b) => b.op.at - a.op.at);
+  showPanel(`<h2>الأمانات</h2>
+    <button class="btn primary wide" data-act="newTrust">＋ استلام أمانة جديدة</button>
+    ${open.length ? `<p class="hint">أو اختر أمانة لـ«تسليم / دفع» منها أو «استلام إضافي» لها:</p>
+    <ul class="list">${open.map((x) => `<li class="st" data-act="trustOpen" data-id="${esc(x.op.id)}"><div class="grow">
+      <div class="st-title">من ${esc(x.op.from || '—')} إلى ${esc(x.op.to || '—')}</div>
+      <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}</div></div>
+      <div class="st-amt"><div class="sub">الباقي</div><div class="num">${money(x.remaining)} ${cur(x.op.currency)}</div></div></li>`).join('')}</ul>` : '<p class="hint">لا توجد أمانات مفتوحة.</p>'}
+    <button class="btn" data-act="closeSheet">إغلاق</button>`);
+}
 // فتح أمانة: ملخصها وحركتها، و«تسليم / دفع منها» و«استلام إضافي لها»
 function openTrust(id) {
   const t = T(), r = compute(t);
@@ -540,7 +553,7 @@ function treasuryCard(r) {
   const trust = list.reduce((s, c) => s + ((r.cash[c] || {}).trust ? 1 : 0), 0);
   return `<section class="sumcard"><div class="sumhead"><h2>في الخزنة</h2><span class="sub">بالدينار</span></div>${rows}
     <div class="srow total"><span>المجموع ≈</span><b class="num">${money(sum)}</b><span class="sub">${curName(acct).replace(/^ال/, '')}</span></div>
-    ${miss.length ? `<div class="mc-miss">بلا سعر: ${esc(miss.join('، '))}</div>` : ''}${trust ? '<div class="sub">يشمل أمانات (انظر أسفل)</div>' : ''}</section>`;
+    ${miss.length ? `<div class="mc-miss">بلا سعر: ${esc(miss.join('، '))}</div>` : ''}${trust ? '<div class="sub">يشمل أمانات (في «الخزنة»)</div>' : ''}</section>`;
 }
 // ملخص ما أعطاني الفرد وما أخذه، بعملاته الأصلية (للشرح السريع: «أعطيتني كذا، وأخذت كذا»)
 function gaveTook(id) {
@@ -1396,6 +1409,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'opBack') openOp(mid);
   if (b.dataset.act === 'opDelDo') { closeSheet(); deleteOp(mid); }
   if (b.dataset.act === 'trustOpen') openTrust(mid);
+  if (b.dataset.act === 'newTrust') openSheet('trust_in');
   if (b.dataset.act === 'trustAdd') openSheet('trust_add', null, { trustId: mid });
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
@@ -1806,6 +1820,7 @@ main.addEventListener('click', async (e) => {
     case 'deliver': openSheet('trust_out', null, { trustId: id }); return;
     case 'trustAdd': openSheet('trust_add', null, { trustId: id }); return;
     case 'trustOpen': openTrust(id); return;
+    case 'trustMenu': openTrustMenu(); return;
     case 'count': openCount(); return;
     case 'askSettle': openSettle(id, b.dataset.c); return;
     case 'repeatOp': { const o = t.ops.find((x) => x.id === id); if (o) openSheet('expense', o, { copy: true }); return; }
