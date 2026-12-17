@@ -384,8 +384,9 @@ function cashMoves(c) {
       case 'receipt': if (op.currency === c) { v = A(op.amount); title = 'استلام من ' + (nameOf(op.from) || '—'); } break;
       case 'expense':
         if (op.currency !== c) break;
-        if (op.paidBy) note = 'من جيب ' + nameOf(op.paidBy) + ' — لا يمس الخزنة';
-        else if (op.fromAdv) note = 'من عُهدة ' + nameOf(op.fromAdv) + ' — لا يمس الخزنة';
+        note = 'على ' + stripTags(targetLabel(op));
+        if (op.paidBy) note += ' · من جيب ' + nameOf(op.paidBy) + ' — لا يمس الخزنة';
+        else if (op.fromAdv) note += ' · من عُهدة ' + nameOf(op.fromAdv) + ' — لا يمس الخزنة';
         else v = -A(op.amount);
         title = (op.desc || 'مصروف');
         break;
