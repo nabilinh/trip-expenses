@@ -187,12 +187,13 @@ function viewDeleted() {
   const rows = t.deleted.map((d) => {
     const l = delTitle(d, r);
     const main = d.ops ? d.ops[0] : null;
-    const ask = S.confirm === 'purge:' + d.id;
+    const ask = S.confirm === 'purge:' + d.id || S.confirm === 'purge2:' + d.id;
+    const ask2 = S.confirm === 'purge2:' + d.id;
     return `<li class="op open"><div class="opmain"><span class="grow"><span class="ttl">${esc(l.title)}</span>
         <span class="sub">${esc(l.sub)}${main ? ' · ' + dateTime(main.at) : ''}</span>
         <span class="sub">حُذفت ${dateTime(d.at)}</span></span><span class="num ${l.cls}">${l.amt}</span></div>
-      ${ask ? `<div class="confirm">حذف نهائي لا رجعة فيه؟
-          <button class="btn danger" data-act="purge" data-id="${esc(d.id)}">نعم</button>
+      ${ask ? `<div class="confirm">${ask2 ? 'تأكيد أخير: حذف نهائي لا رجعة فيه؟' : 'حذف نهائي لا رجعة فيه؟'}
+          <button class="btn ${ask2 ? 'danger' : 'danger-o'}" data-act="${ask2 ? 'purge' : 'askPurge2'}" data-id="${esc(d.id)}">${ask2 ? 'تأكيد الحذف' : 'نعم'}</button>
           <button class="btn" data-act="cancel">إلغاء</button></div>`
         : `<div class="opacts"><button class="btn primary" data-act="restore" data-id="${esc(d.id)}">استرجاع</button>
           <button class="btn danger-o" data-act="askPurge" data-id="${esc(d.id)}">حذف نهائي</button></div>`}</li>`;
@@ -429,7 +430,7 @@ function openCashStmt(c) {
       ? `<li class="st carry"><div class="grow"><div class="st-title">جرد: عددتُ ${money(x.count)}</div>
           <div class="sub">${dateTime(x.op.at).slice(5)} · ${x.diff ? (x.diff > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(x.diff)) : 'مطابق ✓'}</div></div>
           <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${money(x.bal)}</div></div></li>`
-      : `<li class="st"><div class="grow"><div class="st-title">${esc(x.title)}</div>
+      : `<li class="st" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">${esc(x.title)}</div>
           <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
           <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'}</div>
           <div class="sub num">${money(x.bal)}</div></div></li>`).join('')}</ul>
@@ -447,7 +448,7 @@ function openTrust(id) {
   const list = rows.map((o) => {
     const v = (o.type === 'trust_out' ? -1 : 1) * toC(o.amount); bal += v;
     const title = o.type === 'trust_in' ? 'استلام الأمانة' : o.type === 'trust_add' ? 'استلام إضافي' : 'تسليم / دفع';
-    return `<li class="st"><div class="grow"><div class="st-title">${title}</div>
+    return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}</div>
       <div class="sub">${dateTime(o.at).slice(5)}${o.note ? ' · ' + esc(o.note) : ''}</div></div>
       <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))}</div><div class="sub num">${money(bal)}</div></div></li>`;
   }).reverse().join('');
@@ -461,6 +462,46 @@ function openTrust(id) {
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
+// الحذف بتأكيدين: «حذف» ثم «نعم» ثم «تأكيد الحذف»
+function delConfirm(op, step2, a2, aDo, aNo) {
+  const t = T();
+  const n = op.type === 'trust_in' ? t.ops.filter((o) => o.trustId === op.id).length : 0;
+  const what = `هذه العملية${n ? ` ومعها ${n} تسليم وإضافة` : ''}`;
+  return step2
+    ? `<div class="confirm danger2">تأكيد أخير: حذف ${what}؟
+        <button class="btn danger" data-act="${aDo}" data-id="${esc(op.id)}">تأكيد الحذف</button>
+        <button class="btn" data-act="${aNo}" data-id="${esc(op.id)}">إلغاء</button></div>`
+    : `<div class="confirm">حذف ${what}؟
+        <button class="btn danger-o" data-act="${a2}" data-id="${esc(op.id)}">نعم، احذف</button>
+        <button class="btn" data-act="${aNo}" data-id="${esc(op.id)}">إلغاء</button></div>`;
+}
+async function deleteOp(id) {
+  const t = T();
+  const gone = t.ops.filter((o) => o.id === id || o.trustId === id).sort((a, b) => (a.id === id ? -1 : b.id === id ? 1 : 0));
+  if (!gone.length) return;
+  t.ops = t.ops.filter((o) => o.id !== id && o.trustId !== id);
+  const rec = trash({ ops: gone });
+  await save(); toast('حُذفت', { label: 'تراجع', fn: () => restore(rec.id, true) });
+}
+// فتح عملية من أي حركة: تفاصيلها وتعديل وحذف بتأكيدين
+function openOp(id, step = 0) {
+  const t = T(), r = compute(t);
+  const op = t.ops.find((o) => o.id === id);
+  if (!op) return toast('العملية غير موجودة');
+  const l = opLine(op, r);
+  const canEdit = op.type !== 'count' && op.type !== 'settle';
+  showPanel(`<h2>${esc(TYPES[op.type] || '')}</h2>
+    <div class="mc-sum">${esc(l.title)}</div>
+    <p class="sub">${dateTime(op.at)}${l.sub ? ' · ' + esc(stripTags(l.sub)) : ''}</p>
+    ${l.amt ? `<p class="num ${l.cls || ''}" style="font-size:20px;font-weight:700">${l.amt}</p>` : ''}
+    ${step ? delConfirm(op, step === 2, 'opDel2', 'opDelDo', 'opBack') : `<div class="actions">
+      ${canEdit ? `<button class="btn primary" data-act="opEdit" data-id="${esc(id)}">تعديل</button>` : ''}
+      ${op.type === 'expense' ? `<button class="btn" data-act="repeat" data-id="${esc(id)}">تكرار</button>` : ''}
+      ${op.type === 'trust_in' ? `<button class="btn" data-act="trustOpen" data-id="${esc(id)}">فتح الأمانة</button>` : ''}
+      <button class="btn danger-o" data-act="opDel1" data-id="${esc(id)}">حذف</button></div>`}
+    <button class="btn" data-act="closeSheet">إغلاق</button>`);
+}
+
 function openCost(id) {
   if (!shown()) return;
   const r = compute(T());
@@ -471,7 +512,7 @@ function openCost(id) {
     <div class="mc-sum">المجموع: ${money(x.total)} دينار</div>
     <p class="sub">نصيبه المشترك ${money(x.shared)} · الخاص ${money(x.own)}</p>
     ${Object.keys(x.miss).length ? `<p class="mc-miss">لم تُحسب (بلا سعر): ${esc(missText(x.miss))}</p>` : ''}
-    <ul class="list">${rows.map((w) => `<li class="st"><div class="grow"><div class="st-title">${esc(w.title)}</div>
+    <ul class="list">${rows.map((w) => `<li class="st" data-act="opOpen" data-id="${esc(w.op.id)}"><div class="grow"><div class="st-title">${esc(w.title)}</div>
       <div class="sub">${dateTime(w.op.at).slice(5)} · ${tag[w.key]}${w.c !== r.pot.acct ? ` · ${money(w.v)} ${isoCode(w.c)}` : ''}</div></div>
       <div class="st-amt"><div class="num">${w.d == null ? '—' : money(w.d)}</div></div></li>`).join('')}</ul>
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
@@ -786,11 +827,8 @@ function opsListHtml() {
     const l = opLine(op, r);
     const isOpen = S.open === op.id;
     let extra = '';
-    if (isOpen && S.confirm === 'op:' + op.id) {
-      const n = op.type === 'trust_in' ? t.ops.filter((o) => o.trustId === op.id).length : 0;
-      extra = `<div class="confirm">حذف هذه العملية${n ? ` ومعها ${n} تسليم وإضافة` : ''}؟
-        <button class="btn danger" data-act="delOp" data-id="${esc(op.id)}">نعم، احذف</button>
-        <button class="btn" data-act="cancel">إلغاء</button></div>`;
+    if (isOpen && (S.confirm === 'op:' + op.id || S.confirm === 'op2:' + op.id)) {
+      extra = delConfirm(op, S.confirm.startsWith('op2:'), 'askDel2', 'delOp', 'cancel');
     } else if (isOpen) {
       const tr = r.trusts[op.id];
       extra = `<div class="opacts">
@@ -816,9 +854,10 @@ function viewPeople() {
         <button class="btn primary" data-act="saveMember" data-id="${esc(m.id)}">حفظ</button>
         <button class="btn" data-act="cancel">إلغاء</button></li>`;
     }
-    if (S.confirm === 'm:' + m.id) {
-      return `<li class="row confirm">حذف «${esc(m.name)}»؟
-        <button class="btn danger" data-act="delMember" data-id="${esc(m.id)}">نعم، احذف</button>
+    if (S.confirm === 'm:' + m.id || S.confirm === 'm2:' + m.id) {
+      const two = S.confirm === 'm2:' + m.id;
+      return `<li class="row confirm">${two ? 'تأكيد أخير: حذف' : 'حذف'} «${esc(m.name)}»؟
+        <button class="btn ${two ? 'danger' : 'danger-o'}" data-act="${two ? 'delMember' : 'askDelMember2'}" data-id="${esc(m.id)}">${two ? 'تأكيد الحذف' : 'نعم، احذف'}</button>
         <button class="btn" data-act="cancel">إلغاء</button></li>`;
     }
     const used = memberUsed(t, m.id);
@@ -1330,6 +1369,13 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'repeat') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', o, { copy: true }); }
   if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
   if (b.dataset.act === 'deliver') openSheet('trust_out', null, { trustId: mid });
+  if (b.dataset.act === 'opOpen') openOp(mid);
+  if (b.dataset.act === 'opEdit') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet(o.type, o); }
+  if (b.dataset.act === 'opDel1') openOp(mid, 1);
+  if (b.dataset.act === 'opDel2') openOp(mid, 2);
+  if (b.dataset.act === 'opBack') openOp(mid);
+  if (b.dataset.act === 'opDelDo') { closeSheet(); deleteOp(mid); }
+  if (b.dataset.act === 'trustOpen') openTrust(mid);
   if (b.dataset.act === 'trustAdd') openSheet('trust_add', null, { trustId: mid });
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
@@ -1436,7 +1482,7 @@ function openStatement(id, unified = S.stU) {
   const curs = Object.keys(st).sort((a, b) => (a === acct ? -1 : b === acct ? 1 : T().currencies.indexOf(a) - T().currencies.indexOf(b)));
   const sm = memberSummary(r0, id);
   const sign = (v) => (v < 0 ? '−' : '') + money(Math.abs(v));
-  const rowHtml = (r, bal) => `<li class="st ${r.carry ? 'carry' : ''}"><div class="grow">
+  const rowHtml = (r, bal) => `<li class="st ${r.carry ? 'carry' : ''}"${r.opId && !r.carry ? ` data-act="opOpen" data-id="${esc(r.opId)}"` : ''}><div class="grow">
           <div class="st-title">${esc(r.title)}</div>
           <div class="sub">${r.carry ? '' : dateTime(r.at).slice(5)}${r.sub ? (r.carry ? '' : ' · ') + esc(r.sub) : ''}</div></div>
         <div class="st-amt"><div class="num ${r.debit ? 'neg' : 'pos'}">${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}</div>
@@ -1769,17 +1815,12 @@ main.addEventListener('click', async (e) => {
       return;
     }
     case 'askDel': S.confirm = 'op:' + id; break;
-    case 'delOp':
-    {
-      const gone = t.ops.filter((o) => o.id === id || o.trustId === id).sort((a, b) => (a.id === id ? -1 : b.id === id ? 1 : 0));
-      t.ops = t.ops.filter((o) => o.id !== id && o.trustId !== id);
-      const rec = trash({ ops: gone });
-      S.open = S.confirm = null;
-      await save(); toast('حُذفت', { label: 'تراجع', fn: () => restore(rec.id, true) }); return;
-    }
+    case 'askDel2': S.confirm = 'op2:' + id; break;
+    case 'delOp': S.open = S.confirm = null; await deleteOp(id); return;
     case 'showDel': S.showDel = !S.showDel; S.confirm = null; window.scrollTo(0, 0); break;
     case 'restore': await restore(id); return;
     case 'askPurge': S.confirm = 'purge:' + id; break;
+    case 'askPurge2': S.confirm = 'purge2:' + id; break;
     case 'purge': t.deleted = t.deleted.filter((d) => d.id !== id); S.confirm = null; await save(); toast('حُذفت نهائياً'); return;
     case 'cancel': S.confirm = S.edit = null; break;
     case 'editMember': S.edit = 'm:' + id; S.confirm = null; render(); $('#editName')?.focus(); return;
@@ -1795,6 +1836,7 @@ main.addEventListener('click', async (e) => {
       await save(); return;
     }
     case 'askDelMember': S.confirm = 'm:' + id; S.edit = null; break;
+    case 'askDelMember2': S.confirm = 'm2:' + id; break;
     case 'delMember':
       if (memberUsed(t, id)) { toast('له عمليات، لا يُحذف'); S.confirm = null; break; }
     {

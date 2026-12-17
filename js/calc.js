@@ -331,12 +331,14 @@ export function statement(trip, id) {
   const PI = potInfo(trip);
   const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100, `${Math.round(cents / 100).toLocaleString('en-US')} ${code(c)}`] : [c, cents, ''];
   const out = {};
-  const add = (c, at, title, sub, debit, credit) => (out[c] ??= []).push({ at, title, sub, debit, credit });
+  let opId = null;
+  const add = (c, at, title, sub, debit, credit) => (out[c] ??= []).push({ at, title, sub, debit, credit, opId });
   const name = (x) => (trip.members.find((m) => m.id === x) || { name: '؟' }).name;
   const pick = (note, desc, tag) => note
     ? [note, [tag, desc].filter(Boolean).join(' · ')]
     : [desc, tag];
   for (const op of [...trip.ops].sort((a, b) => a.at - b.at)) {
+    opId = op.id;
     if (op.type === 'receipt' && op.from === id) add(op.currency, op.at, ...pick(op.note, 'أعطاني', ''), 0, toC(op.amount));
     if (op.type === 'expense') {
       const desc = op.desc || 'مصروف';
