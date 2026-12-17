@@ -1,6 +1,6 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
-import { compute, settle, memberUsed, opInvolves, splitBy, currencyUsed, toC, sharers, statement } from './calc.js';
+import { compute, settle, memberUsed, opInvolves, splitBy, currencyUsed, toC, sharers, statement, partsOf } from './calc.js';
 import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode, curName, localInput, fromLocalInput } from './util.js';
 import * as sync from './sync.js';
 
@@ -280,7 +280,7 @@ function viewHome() {
 
   return `${actions1}${treasuryCard(r)}${membersCard(r)}${actions}${empty}${pendingSplit}${advHtml}${trustsHtml}
     <details class="fold" data-fold="cash" ${S.fold?.cash ? 'open' : ''}><summary>تفاصيل الخزنة (كل عملة)</summary>${cards}</details>
-    ${membersTables(r)}${catsHtml()}
+    ${membersTables(r)}${costHtml(r)}${catsHtml()}
     ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
 }
 
@@ -306,6 +306,75 @@ function catsHtml() {
       <span class="grow">${esc(k)}<span class="cbar" style="width:${Math.round(v * 100 / total)}%"></span></span>
       <span class="sub">${Math.round(v * 100 / total)}%</span><b class="num">${money(v)}</b></li>`).join('')}</ul>`).join('')}
     <p class="hint">اضغط تصنيفاً لترى مصاريفه في «العمليات».</p></details>`;
+}
+
+// تكلفة الرحلة لكل فرد: نصيبه من المشترك + الخاص (مصاريفه الخاصة والنقد الذي أخذه لنفسه)، بالدينار
+// لا يهم من دفع ولا هل سُوّي؛ الاستلام والنقل والتسوية والصرف والأمانات ليست تكلفة
+function costRows(r, id) {
+  const t = T(), acct = r.pot.acct, rate = r.pot.rate;
+  const toA = (c, v) => (c === acct ? v : rate[c] ? Math.round((v * rate[c]) / 100) * 100 : null);
+  const rows = [];
+  for (const op of t.ops) {
+    if (op.type === 'expense') {
+      if (op.mode === 'later') continue;
+      for (const p of partsOf(t, op)) {
+        if (p.id !== id) continue;
+        rows.push({ op, key: p.key, c: op.currency, v: p.cents, d: toA(op.currency, p.cents), title: op.desc || 'مصروف' });
+      }
+    } else if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) {
+      const a = toC(op.amount);
+      const [mc, mv] = op.dCur ? [op.dCur, toC(op.dAmount)] : [op.currency, a];
+      rows.push({ op, key: 'cash', c: op.currency, v: a, d: toA(mc, mv), title: 'نقد أخذه لنفسه' + (op.note ? ' — ' + op.note : '') });
+    }
+  }
+  return rows.sort((a, b) => b.op.at - a.op.at);
+}
+function costTable(r) {
+  const t = T(); const out = [];
+  for (const m of t.members) {
+    const rows = costRows(r, m.id);
+    if (!rows.some((x) => x.key !== 'cash')) continue; // من لا مصاريف عليه (كالمحل) لا يظهر
+    const x = { m, shared: 0, own: 0, miss: {} };
+    for (const w of rows) {
+      if (w.d == null) { x.miss[w.c] = (x.miss[w.c] || 0) + w.v; continue; }
+      if (w.key === 'shared') x.shared += w.d; else x.own += w.d;
+    }
+    x.total = x.shared + x.own; out.push(x);
+  }
+  return out;
+}
+const missText = (miss) => Object.entries(miss).map(([c, v]) => `${money(v)} ${isoCode(c)}`).join('، ');
+function costHtml(r) {
+  if (!shown()) return '';
+  const tb = costTable(r);
+  if (!tb.length) return '';
+  const S1 = tb.reduce((a, x) => ({ shared: a.shared + x.shared, own: a.own + x.own, total: a.total + x.total }), { shared: 0, own: 0, total: 0 });
+  const miss = tb.filter((x) => Object.keys(x.miss).length);
+  const pend = T().ops.filter((o) => o.type === 'expense' && o.mode === 'later');
+  const pendT = {}; for (const o of pend) pendT[o.currency] = (pendT[o.currency] || 0) + toC(o.amount);
+  return `<details class="cats fold" data-fold="cost" ${S.fold?.cost ? 'open' : ''}><summary>تكلفة الرحلة على كل فرد</summary>
+    <p class="hint">كل ما صُرف عليه بالدينار، دفعه من دفع، سُجّل في المحل أم لا. «الخاص» = مصاريفه الخاصة والنقد الذي أخذه لنفسه.</p>
+    <table class="ctbl"><thead><tr><th>الفرد</th><th>نصيبه المشترك</th><th>الخاص</th><th>المجموع</th></tr></thead><tbody>
+    ${tb.map((x) => `<tr data-act="costGo" data-id="${esc(x.m.id)}"><td>${esc(x.m.name)} ‹</td><td class="num">${money(x.shared)}</td><td class="num">${money(x.own)}</td><td class="num"><b>${money(x.total)}</b></td></tr>`).join('')}
+    </tbody><tfoot><tr><td>المجموع</td><td class="num">${money(S1.shared)}</td><td class="num">${money(S1.own)}</td><td class="num"><b>${money(S1.total)}</b></td></tr></tfoot></table>
+    ${miss.length ? `<p class="mc-miss">لم تُحسب (بلا سعر): ${miss.map((x) => `${esc(x.m.name)} ${esc(missText(x.miss))}`).join(' · ')}</p>` : ''}
+    ${pend.length ? `<p class="hint">مصاريف لم تُقسَّم بعد (لا تُنسب لأحد حتى تقسّمها): ${esc(missText(pendT))}</p>` : ''}
+    <p class="hint">اضغط اسم فرد لترى مصاريفه واحداً واحداً.</p></details>`;
+}
+function openCost(id) {
+  if (!shown()) return;
+  const r = compute(T());
+  const rows = costRows(r, id);
+  const x = costTable(r).find((y) => y.m.id === id) || { shared: 0, own: 0, total: 0, miss: {} };
+  const tag = { shared: 'نصيبه من المشترك', personal: 'خاص', cash: 'خاص — نقد' };
+  showPanel(`<h2>تكلفة الرحلة على ${esc(nameOf(id))}</h2>
+    <div class="mc-sum">المجموع: ${money(x.total)} دينار</div>
+    <p class="sub">نصيبه المشترك ${money(x.shared)} · الخاص ${money(x.own)}</p>
+    ${Object.keys(x.miss).length ? `<p class="mc-miss">لم تُحسب (بلا سعر): ${esc(missText(x.miss))}</p>` : ''}
+    <ul class="list">${rows.map((w) => `<li class="st"><div class="grow"><div class="st-title">${esc(w.title)}</div>
+      <div class="sub">${dateTime(w.op.at).slice(5)} · ${tag[w.key]}${w.c !== r.pot.acct ? ` · ${money(w.v)} ${isoCode(w.c)}` : ''}</div></div>
+      <div class="st-amt"><div class="num">${w.d == null ? '—' : money(w.d)}</div></div></li>`).join('')}</ul>
+    <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
 // النظرة الأولى: بطاقة مجملة للخزنة (كل عملة سطر وقيمتها بالدينار) وبطاقة مجملة للأفراد (خلاصة كل فرد)
@@ -1455,6 +1524,12 @@ function summaryText() {
     for (const { c, rows } of ct) L.push(`${code(c)}: ` + rows.map(([k, v]) => `${k} ${money(v)}`).join('، '));
   }
   if (shown()) {
+  const ctb = costTable(r);
+  if (ctb.length) {
+    L.push('', '🧮 تكلفة الرحلة على كل فرد (بالدينار):');
+    for (const x of ctb) L.push(`${x.m.name}: ${money(x.total)} (مشترك ${money(x.shared)}، خاص ${money(x.own)})${Object.keys(x.miss).length ? ' + ' + missText(x.miss) : ''}`);
+    L.push(`المجموع: ${money(ctb.reduce((a, x) => a + x.total, 0))}`);
+  }
   L.push('', '👥 حساب الأفراد:');
   for (const m of t.members) {
     const cs = Object.entries(r.mem[m.id] || {});
@@ -1567,6 +1642,7 @@ main.addEventListener('click', async (e) => {
     case 'filter': S.filter = b.dataset.f; break;
     case 'memView': localStorage.setItem('memView', b.dataset.v); break;
     case 'mStmtCard': openStatement(id); return;
+    case 'costGo': openCost(b.dataset.id); return;
     case 'fCur': S.fCur = b.dataset.f; break;
     case 'fMem': S.fMem = b.dataset.f; break;
     case 'fDays': S.fDays = b.dataset.f; break;
