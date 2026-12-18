@@ -1,6 +1,6 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
-import { compute, settle, memberUsed, opInvolves, splitBy, currencyUsed, toC, sharers, statement, partsOf } from './calc.js';
+import { compute, settle, memberUsed, opInvolves, splitBy, currencyUsed, toC, sharers, statement, partsOf, exParts } from './calc.js';
 import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode, curName, localInput, fromLocalInput } from './util.js';
 import * as sync from './sync.js';
 
@@ -567,14 +567,86 @@ function simpleLines(id, c) {
   const rateLine = c === d.acct ? '' : `السعر: 1 ${isoCode(c)} = ${(d.rc).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${isoCode(d.acct)} (سعر الخزنة)`;
   return { d, nm, L, rateLine };
 }
+// كشف بالعملات الأصلية: كل عملية بعملتها كما حدثت، بلا سعر ولا تحويل (للشرح؛ الحساب الرسمي بالدينار)
+function origData(id) {
+  const t = T(), r = compute(t);
+  const by = {};
+  const B = (c) => (by[c] ??= { given: 0, spent: 0, taken: 0, moved: 0, conv: 0 });
+  for (const op of t.ops) {
+    switch (op.type) {
+      case 'receipt': if (op.from === id) B(op.currency).given += toC(op.amount); break;
+      case 'expense':
+        if (op.paidBy === id) B(op.currency).given += toC(op.amount);
+        for (const p of partsOf(t, op)) if (p.id === id) B(op.currency).spent += p.cents;
+        break;
+      case 'payout': if (op.to === id && op.purpose !== 'advance') B(op.currency).taken += toC(op.amount); break;
+      case 'settle':
+        if (op.parts?.[id]) B(op.currency).moved += toC(op.parts[id]);
+        if (op.payer === id) B(op.currency).moved -= Object.values(op.parts || {}).reduce((a, v) => a + toC(v), 0);
+        break;
+      case 'transfer':
+        if (op.from === id) B(op.currency).moved -= toC(op.amount);
+        if (op.to === id) B(op.currency).moved += toC(op.amount);
+        break;
+      case 'convert': if (op.from === id) { B(op.fromCurrency).conv -= toC(op.fromAmount); B(op.toCurrency).conv += toC(op.toAmount); } break;
+      case 'exchange': {
+        if (r.pot.pot.has(op.id)) break;
+        const { sf, st } = exParts(t, op);
+        if (sf[id]) B(op.fromCurrency).conv -= sf[id];
+        if (st[id]) B(op.toCurrency).conv += st[id];
+        break;
+      }
+    }
+  }
+  const order = [...t.currencies, ...Object.keys(by).filter((c) => !t.currencies.includes(c))];
+  return order.filter((c) => by[c] && Object.values(by[c]).some(Boolean)).map((c) => {
+    const x = by[c];
+    return { c, ...x, net: x.given + x.moved + x.conv - x.spent - x.taken };
+  });
+}
+function origRows(x) {
+  const L = [];
+  if (x.given) L.push(['أعطيتني', x.given]);
+  if (x.spent) L.push(['صُرف عليك', -x.spent]);
+  if (x.taken) L.push(['أخذتَ نقداً', -x.taken]);
+  if (x.moved) L.push([x.moved > 0 ? 'سُدّد عنك / نُقل إليك' : 'نُقل منك', x.moved]);
+  if (x.conv) L.push([x.conv > 0 ? 'حُوّل إليك من عملة أخرى' : 'حُوّل منك إلى عملة أخرى', x.conv]);
+  return L;
+}
+function openOrig(id) {
+  const blocks = origData(id);
+  const r = compute(T());
+  const sgn = (v) => (v < 0 ? '−' : v > 0 ? '+' : '') + money(Math.abs(v));
+  const choices = simpleData(id, r.pot.acct).choices;
+  showPanel(`<h2>كشف ${esc(nameOf(id))} — بالعملات الأصلية</h2>
+    <div class="chips wrap"><button class="chip" aria-pressed="true">بالعملات الأصلية</button>${choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="false">${cur(x)}</button>`).join('')}</div>
+    <p class="hint">كل مبلغ بعملته كما حدث، بلا أسعار.</p>
+    ${blocks.map((x) => `<div class="st-head"><span>ب${esc(curName(x.c))} ${cur(x.c)}</span><b class="${x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : ''}">${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}</b></div>
+      <ul class="list">${origRows(x).map(([k, v]) => `<li class="st"><div class="grow"><div class="st-title">${k}</div></div><div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
+    <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
+    <div class="bar"><button class="btn primary" data-act="origCopy" data-id="${esc(id)}">نسخ (واتساب)</button>
+    <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
+}
+function origText(id) {
+  const r = compute(T());
+  const out = [`🧾 حساب ${nameOf(id)} — ${T().name}`, '(بالعملات الأصلية)'];
+  for (const x of origData(id)) {
+    out.push('', `ب${curName(x.c)} (${isoCode(x.c)}):`);
+    for (const [k, v] of origRows(x)) out.push(`  ${k}: ${money(Math.abs(v))}`);
+    out.push(`  الصافي: ${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}`);
+  }
+  out.push('', `للتسوية بسعر الخزنة: ${memberSummary(r, id).text}`);
+  return out.join('\n');
+}
 function openSimple(id, c) {
   if (!shown()) return;
+  if (c === '__orig') return openOrig(id);
   c = c || defaultSimpleCur(id);
   const { d, nm, L, rateLine } = simpleLines(id, c);
   const sgn = (v) => (v < 0 ? '−' : v > 0 ? '+' : '') + money(Math.abs(v));
   const miss = Object.entries(d.miss).filter(([, v]) => v);
   showPanel(`<h2>كشف ${esc(nameOf(id))} — ب${esc(nm)}</h2>
-    <div class="chips wrap">${d.choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="${x === c}">${cur(x)}</button>`).join('')}</div>
+    <div class="chips wrap"><button class="chip" data-act="simple" data-id="${esc(id)}" data-c="__orig" aria-pressed="false">بالعملات الأصلية</button>${d.choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="${x === c}">${cur(x)}</button>`).join('')}</div>
     <ul class="list">${L.map(([k, v, sub]) => `<li class="st"><div class="grow"><div class="st-title">${k}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
       <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : ''}">${sgn(v)}</div></div></li>`).join('')}</ul>
     <div class="mc-sum ${d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : ''}">${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${esc(nm.replace(/^ال/, ''))}</div>
@@ -1487,6 +1559,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'opDelDo') { closeSheet(); deleteOp(mid); }
   if (b.dataset.act === 'trustOpen') openTrust(mid);
   if (b.dataset.act === 'simple') openSimple(mid, b.dataset.c);
+  if (b.dataset.act === 'origCopy') copyText(origText(mid)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'simpleCopy') copyText(simpleText(mid, b.dataset.c)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'countFix') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' }); }
   if (b.dataset.act === 'newTrust') openSheet('trust_in');
