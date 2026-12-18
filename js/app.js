@@ -432,7 +432,7 @@ function openCashStmt(c) {
     <div class="mc-sum">الرصيد الآن: ${money(last)}</div>
     <p class="sub">دخل ${money(ins)} · خرج ${money(outs)} · الأحدث أولاً. للقراءة فقط.</p>
     <ul class="list">${[...rows].reverse().map((x) => x.count != null
-      ? `<li class="st carry"><div class="grow"><div class="st-title">جرد: عددتُ ${money(x.count)}</div>
+      ? `<li class="st carry" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">جرد: عددتُ ${money(x.count)}</div>
           <div class="sub">${dateTime(x.op.at).slice(5)} · ${x.diff ? (x.diff > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(x.diff)) : 'مطابق ✓'}</div></div>
           <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${money(x.bal)}</div></div></li>`
       : `<li class="st" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">${esc(x.title)}</div>
@@ -517,6 +517,7 @@ function openOp(id, step = 0) {
       ${canEdit ? `<button class="btn primary" data-act="opEdit" data-id="${esc(id)}">تعديل</button>` : ''}
       ${op.type === 'expense' ? `<button class="btn" data-act="repeat" data-id="${esc(id)}">تكرار</button>` : ''}
       ${op.type === 'trust_in' ? `<button class="btn" data-act="trustOpen" data-id="${esc(id)}">فتح الأمانة</button>` : ''}
+      ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn primary" data-act="countFix" data-id="${esc(id)}">سجّل الفرق مصروفاً</button>` : ''}
       <button class="btn danger-o" data-act="opDel1" data-id="${esc(id)}">حذف</button></div>`}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
@@ -1411,6 +1412,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'opBack') openOp(mid);
   if (b.dataset.act === 'opDelDo') { closeSheet(); deleteOp(mid); }
   if (b.dataset.act === 'trustOpen') openTrust(mid);
+  if (b.dataset.act === 'countFix') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' }); }
   if (b.dataset.act === 'newTrust') openSheet('trust_in');
   if (b.dataset.act === 'trustAdd') openSheet('trust_add', null, { trustId: mid });
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
@@ -1463,7 +1465,16 @@ function submitCount() {
   t.ops.push(...add);
   closeSheet();
   const short = add.filter((o) => toC(o.counted) !== toC(o.expected));
-  save().then(() => toast(short.length ? 'حُفظ الجرد — يوجد فرق، انظر العمليات' : 'حُفظ الجرد — مطابق ✓'));
+  const less = add.filter((o) => toC(o.counted) < toC(o.expected));
+  save().then(() => {
+    if (!less.length) return toast(short.length ? 'حُفظ الجرد — زائد، راجع حركة الخزنة' : 'حُفظ الجرد — مطابق ✓');
+    // ناقص: الجرد لا يغيّر الرصيد وحده؛ نعرض تسجيل الفرق مصروفاً فوراً
+    showPanel(`<h2>حُفظ الجرد — يوجد نقص</h2>
+      <p class="hint">الجرد يسجّل ما عددته فقط، والرصيد لا يتغيّر حتى تسجّل الفرق مصروفاً (أو تجد العملية الناقصة وتسجّلها).</p>
+      ${less.map((o) => `<div class="srow"><span>${cur(o.currency)}</span><b class="num neg">ناقص ${money(toC(o.expected) - toC(o.counted))}</b>
+        <button class="btn sm primary" data-act="countFix" data-id="${esc(o.id)}">سجّله مصروفاً</button></div>`).join('')}
+      <button class="btn" data-act="closeSheet">لاحقاً</button>`);
+  });
 }
 
 // ---------- قائمة الفرد (ضغط مطوّل أو نقرة على الاسم) وحركة حسابه ----------
