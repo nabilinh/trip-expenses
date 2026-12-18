@@ -559,14 +559,150 @@ function simpleLines(id, c) {
   const d = simpleData(id, c);
   const nm = curName(c);
   const L = [];
-  if (d.given) L.push(['أعطيتني', d.given, '']);
-  L.push(['صُرف عليك', -d.spent, d.spent ? `نصيبك من المشترك ${money(d.shared)}، والخاص ${money(d.own)}` : '']);
-  if (d.taken) L.push(['أخذتَ نقداً', -d.taken, '']);
-  if (d.moved) L.push([d.moved > 0 ? 'سُدّد عنك / نُقل إليك' : 'نُقل منك', d.moved, '']);
-  if (d.exch) L.push(['فرق تحويل عملة', d.exch, '']);
+  if (d.given) L.push(['أعطيتني', d.given, '', 'given']);
+  L.push(['صُرف عليك', -d.spent, d.spent ? `نصيبك من المشترك ${money(d.shared)}، والخاص ${money(d.own)}` : '', 'spent']);
+  if (d.taken) L.push(['أخذتَ نقداً', -d.taken, '', 'taken']);
+  if (d.moved) L.push([d.moved > 0 ? 'سُدّد عنك / نُقل إليك' : 'نُقل منك', d.moved, '', 'moved']);
+  if (d.exch) L.push(['فرق تحويل عملة', d.exch, '', 'exch']);
   const rateLine = c === d.acct ? '' : `السعر: 1 ${isoCode(c)} = ${(d.rc).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${isoCode(d.acct)} (سعر الخزنة)`;
   return { d, nm, L, rateLine };
 }
+// مساهمة كل عملية في حساب الفرد، بنفس قواعد compute: [{op, f, c, v}] (f: given/spent/taken/moved/exch)
+function memItems(id) {
+  const t = T(), r = compute(t), PI = r.pot;
+  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100] : [c, cents];
+  const out = [];
+  const push = (op, f, c, v) => { if (v) out.push({ op, f, c, v }); };
+  for (const op of t.ops) {
+    switch (op.type) {
+      case 'payout': if (op.to === id && op.purpose !== 'advance') {
+        const a = toC(op.amount);
+        const [mc, mv] = op.dCur ? [op.dCur, toC(op.dAmount)] : op.dv || !PI.bought[op.currency] ? [op.currency, a] : conv(op.currency, a);
+        push(op, 'taken', mc, mv);
+      } break;
+      case 'receipt': if (op.from === id) push(op, 'given', op.currency, toC(op.amount)); break;
+      case 'expense':
+        if (op.paidBy === id) push(op, 'given', op.currency, toC(op.amount));
+        for (const p of partsOf(t, op)) if (p.id === id) { const [mc, mv] = op.paidBy ? [op.currency, p.cents] : conv(op.currency, p.cents); push(op, 'spent', mc, mv); }
+        break;
+      case 'exchange': {
+        if (PI.pot.has(op.id)) break;
+        const { sf, st } = exParts(t, op);
+        if (sf[id]) push(op, 'exch', op.fromCurrency, -sf[id]);
+        if (st[id]) push(op, 'exch', op.toCurrency, st[id]);
+        break;
+      }
+      case 'convert': if (op.from === id) { push(op, 'exch', op.fromCurrency, -toC(op.fromAmount)); push(op, 'exch', op.toCurrency, toC(op.toAmount)); } break;
+      case 'settle':
+        if (op.parts?.[id]) push(op, 'moved', op.currency, toC(op.parts[id]));
+        if (op.payer === id) push(op, 'moved', op.currency, -Object.values(op.parts || {}).reduce((a, v) => a + toC(v), 0));
+        break;
+      case 'transfer':
+        if (op.from === id) push(op, 'moved', op.currency, -toC(op.amount));
+        if (op.to === id) push(op, 'moved', op.currency, toC(op.amount));
+        break;
+    }
+  }
+  return out;
+}
+// العمليات التي أتت بسطر من الكشف المبسّط، محوّلة إلى عملة العرض بسعر الخزنة
+function openSimpleItems(id, c, f) {
+  const r = compute(T()), acct = r.pot.acct, rate = r.pot.rate;
+  const rc = c === acct ? 1 : rate[c];
+  const toShow = (cc, v) => { const d = cc === acct ? v : rate[cc] ? v * rate[cc] : null; return d == null ? null : Math.round(d / rc / 100) * 100; };
+  const sign = f === 'spent' || f === 'taken' ? -1 : 1;
+  const items = memItems(id).filter((x) => x.f === f).sort((a, b) => b.op.at - a.op.at);
+  const row = simpleLines(id, c).L.find((y) => y[3] === f);
+  showPanel(`<h2>${esc(row ? row[0] : '')} — ب${esc(curName(c))}</h2>
+    <div class="mc-sum">${money(Math.abs(row ? row[1] : 0))} ${cur(c)}</div>
+    <p class="sub">${items.length} عملية · الأحدث أولاً · اضغط عملية لفتحها</p>
+    <ul class="list">${items.map((it) => { const v = toShow(it.c, it.v); const l = opLine(it.op, r);
+      return `<li class="st" data-act="opOpen" data-id="${esc(it.op.id)}"><div class="grow">
+      <div class="st-title">${esc(it.op.desc || it.op.note || l.title)}</div>
+      <div class="sub">${dateTime(it.op.at).slice(5)} · ${esc(TYPES[it.op.type] || '')}${it.c !== c ? ` · ${money(Math.abs(it.v))} ${isoCode(it.c)}` : ''}</div></div>
+      <div class="st-amt"><div class="num ${it.v * sign < 0 ? 'neg' : 'pos'}">${v == null ? 'بلا سعر' : money(Math.abs(v))}</div></div></li>`; }).join('')}</ul>
+    <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="${esc(c)}">رجوع إلى الكشف</button></div>`);
+}
+
+// صورة ملوّنة للكشف (للمشاركة في واتساب): ترسم على canvas وتُشارك كملف PNG
+function cardSpec(id, c) {
+  const r = compute(T());
+  const t = T();
+  const unit = (x) => curName(x).replace(/^ال/, '');
+  const spec = { title: `حساب ${nameOf(id)}`, sub: `${t.name} · ${dateTime(Date.now())}`, sections: [], total: null, notes: [] };
+  if (c === '__orig') {
+    spec.badge = 'بالعملات الأصلية';
+    for (const x of origData(id)) {
+      spec.sections.push({ head: `ب${curName(x.c)} (${isoCode(x.c)})`, headVal: x.net ? `${x.net > 0 ? 'لك' : 'عليك'} ${money(Math.abs(x.net))}` : 'صفر', headColor: x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : '',
+        rows: origRows(x).map(([k, v]) => ({ label: k, value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
+    }
+    const sm = memberSummary(r, id);
+    spec.total = { label: 'الخلاصة للتسوية (بسعر الخزنة)', value: sm.text.replace('الخلاصة: ', ''), color: sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : '' };
+  } else {
+    c = c || defaultSimpleCur(id);
+    const { d, L, rateLine } = simpleLines(id, c);
+    spec.badge = `ب${curName(c)}`;
+    spec.sections.push({ head: '', rows: L.map(([k, v, sub]) => ({ label: k, sub, value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
+    spec.total = { label: d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب', value: `${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${unit(c)}`, color: d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : '' };
+    if (rateLine) spec.notes.push(rateLine);
+    const miss = Object.entries(d.miss).filter(([, v]) => v);
+    if (miss.length) spec.notes.push('لم يدخل (بلا سعر): ' + miss.map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '));
+  }
+  spec.notes.push('«+» لك · «−» عليك');
+  return spec;
+}
+function drawCard(spec) {
+  const W = 1080, P = 56, cs = getComputedStyle(document.documentElement);
+  const col = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
+  const C = { brand: col('--brand', '#1f5f4f'), pos: col('--pos', '#1e7a46'), neg: col('--neg', '#b3261e'), ink: '#1b1b1b', muted: '#6b6b6b', line: '#e3e3e3', bg: '#f6f7f6' };
+  const FF = getComputedStyle(document.body).fontFamily || 'sans-serif';
+  // ارتفاع تقريبي
+  let H = 250 + 40;
+  for (const s of spec.sections) { if (s.head) H += 90; for (const r of s.rows) H += r.sub ? 120 : 92; H += 24; }
+  H += 150 + spec.notes.length * 52 + 70;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
+  x.direction = 'rtl';
+  const txt = (s, X, Y, size, color, weight = 400, align = 'right', dir = 'rtl') => { x.font = `${weight} ${size}px ${FF}`; x.fillStyle = color; x.textAlign = align; x.direction = dir; x.fillText(s, X, Y); };
+  // الرأس
+  x.fillStyle = C.brand; x.fillRect(0, 0, W, 220);
+  txt(spec.title, W - P, 98, 58, '#fff', 800);
+  txt(spec.sub, W - P, 160, 30, 'rgba(255,255,255,.85)');
+  if (spec.badge) { x.font = `700 30px ${FF}`; const bw = x.measureText(spec.badge).width + 48; x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.roundRect(P, 70, bw, 56, 28); x.fill(); txt(spec.badge, P + bw / 2, 108, 30, '#fff', 700, 'center'); }
+  let y = 260;
+  for (const s of spec.sections) {
+    if (s.head) { txt(s.head, W - P, y + 40, 36, C.ink, 800); if (s.headVal) txt(s.headVal, P, y + 40, 38, C[s.headColor] || C.ink, 800, 'left', 'rtl'); y += 70; }
+    const h = s.rows.reduce((a, r) => a + (r.sub ? 120 : 92), 0);
+    x.fillStyle = '#fff'; x.beginPath(); x.roundRect(P - 16, y, W - 2 * P + 32, h, 24); x.fill();
+    s.rows.forEach((r, i) => {
+      const rh = r.sub ? 120 : 92;
+      if (i) { x.fillStyle = C.line; x.fillRect(P, y, W - 2 * P, 2); }
+      txt(r.label, W - P - 8, y + 58, 38, C.ink, 600);
+      if (r.sub) txt(r.sub, W - P - 8, y + 100, 26, C.muted);
+      txt(r.value, P + 8, y + 60, 42, C[r.color] || C.ink, 800, 'left', 'ltr');
+      y += rh;
+    });
+    y += 30;
+  }
+  if (spec.total) {
+    const tc = C[spec.total.color] || C.ink;
+    x.fillStyle = tc; x.globalAlpha = 0.1; x.beginPath(); x.roundRect(P - 16, y, W - 2 * P + 32, 120, 24); x.fill(); x.globalAlpha = 1;
+    txt(spec.total.label, W - P, y + 74, 38, C.ink, 700);
+    txt(spec.total.value, P + 8, y + 76, 48, tc, 800, 'left', 'rtl');
+    y += 150;
+  }
+  for (const n of spec.notes) { txt(n, W - P, y + 30, 26, C.muted); y += 52; }
+  const out = document.createElement('canvas'); out.width = W; out.height = Math.min(H, y + 40);
+  out.getContext('2d').drawImage(cv, 0, 0);
+  return out;
+}
+async function shareImage(id, c) {
+  const cv = drawCard(cardSpec(id, c));
+  const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+  await saveFile(`حساب-${nameOf(id)}-${today()}.png`, blob, 'image/png');
+}
+
 // كشف بالعملات الأصلية: كل عملية بعملتها كما حدثت، بلا سعر ولا تحويل (للشرح؛ الحساب الرسمي بالدينار)
 function origData(id) {
   const t = T(), r = compute(t);
@@ -645,7 +781,8 @@ function openOrig(id) {
     ${blocks.map((x) => `<div class="st-head"><span>ب${esc(curName(x.c))} ${cur(x.c)}</span><b class="${x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : ''}">${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}</b></div>
       <ul class="list">${origRows(x).map(([k, v, f]) => `<li class="st" data-act="origItems" data-id="${esc(id)}" data-c="${esc(x.c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div></div><div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
     <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
-    <div class="bar"><button class="btn primary" data-act="origCopy" data-id="${esc(id)}">نسخ (واتساب)</button>
+    <button class="btn wide primary" data-act="shareImg" data-id="${esc(id)}" data-c="__orig">🖼️ مشاركة صورة (واتساب)</button>
+    <div class="bar"><button class="btn" data-act="origCopy" data-id="${esc(id)}">نسخ نصاً</button>
     <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
 }
 function origText(id) {
@@ -668,12 +805,14 @@ function openSimple(id, c) {
   const miss = Object.entries(d.miss).filter(([, v]) => v);
   showPanel(`<h2>كشف ${esc(nameOf(id))} — ب${esc(nm)}</h2>
     <div class="chips wrap"><button class="chip" data-act="simple" data-id="${esc(id)}" data-c="__orig" aria-pressed="false">بالعملات الأصلية</button>${d.choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="${x === c}">${cur(x)}</button>`).join('')}</div>
-    <ul class="list">${L.map(([k, v, sub]) => `<li class="st"><div class="grow"><div class="st-title">${k}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
+    <ul class="list">${L.map(([k, v, sub, f]) => `<li class="st" data-act="simpleItems" data-id="${esc(id)}" data-c="${esc(c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
       <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : ''}">${sgn(v)}</div></div></li>`).join('')}</ul>
     <div class="mc-sum ${d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : ''}">${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${esc(nm.replace(/^ال/, ''))}</div>
     ${rateLine ? `<p class="hint">${esc(rateLine)}</p>` : ''}
     ${miss.length ? `<p class="mc-miss">لم يدخل (بلا سعر): ${esc(miss.map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '))}</p>` : ''}
-    <div class="bar"><button class="btn primary" data-act="simpleCopy" data-id="${esc(id)}" data-c="${esc(c)}">نسخ (واتساب)</button>
+    <p class="hint">اضغط أي سطر لترى العمليات التي أتت به.</p>
+    <button class="btn wide primary" data-act="shareImg" data-id="${esc(id)}" data-c="${esc(c)}">🖼️ مشاركة صورة (واتساب)</button>
+    <div class="bar"><button class="btn" data-act="simpleCopy" data-id="${esc(id)}" data-c="${esc(c)}">نسخ نصاً</button>
     <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
 }
 function simpleText(id, c) {
@@ -1580,6 +1719,8 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'opDelDo') { closeSheet(); deleteOp(mid); }
   if (b.dataset.act === 'trustOpen') openTrust(mid);
   if (b.dataset.act === 'simple') openSimple(mid, b.dataset.c);
+  if (b.dataset.act === 'simpleItems') openSimpleItems(mid, b.dataset.c, b.dataset.f);
+  if (b.dataset.act === 'shareImg') shareImage(mid, b.dataset.c);
   if (b.dataset.act === 'origItems') openOrigItems(mid, b.dataset.c, b.dataset.f);
   if (b.dataset.act === 'origCopy') copyText(origText(mid)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'simpleCopy') copyText(simpleText(mid, b.dataset.c)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
