@@ -522,6 +522,80 @@ function openOp(id, step = 0) {
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
+// كشف مبسّط لفرد بعملة يختارها: أعطاني، صُرف عليك، أخذتَ نقداً، الباقي — كله بسعر الخزنة نفسه (العرض فقط يتغيّر)
+function simpleData(id, c) {
+  const t = T(), r = compute(t), acct = r.pot.acct, rate = r.pot.rate;
+  const toA = (cc, v) => (cc === acct ? v : rate[cc] ? v * rate[cc] : null); // بالقروش من عملة الحساب
+  const miss = {};
+  const k = { given: 0, spent: 0, taken: 0, moved: 0, exch: 0 };
+  for (const cc in r.mem[id] || {}) {
+    const x = r.mem[id][cc];
+    const part = { given: x.given, spent: x.shared + x.personal, taken: x.taken, moved: x.moved, exch: x.exch };
+    for (const f in part) {
+      if (!part[f]) continue;
+      const d = toA(cc, part[f]);
+      if (d == null) { miss[cc] = (miss[cc] || 0) + (f === 'spent' || f === 'taken' ? -part[f] : part[f]); continue; }
+      k[f] += d;
+    }
+  }
+  const rc = c === acct ? 1 : rate[c];
+  const conv = (d) => Math.round(d / rc / 100) * 100; // إلى عملة العرض، أرقام صحيحة
+  const ct = costTable(r).find((y) => y.m.id === id);
+  const shared = ct ? ct.shared : 0;
+  const out = { c, rc, acct, given: conv(k.given), spent: conv(k.spent), taken: conv(k.taken), moved: conv(k.moved), exch: conv(k.exch), shared: conv(shared), miss };
+  out.own = out.spent - out.shared;
+  out.bal = out.given + out.moved + out.exch - out.spent - out.taken;
+  // العملات التي لها سعر (للاختيار)، والافتراضية: أكبر عملة أعطاها
+  out.choices = [acct, ...t.currencies.filter((x) => x !== acct && rate[x])];
+  return out;
+}
+function defaultSimpleCur(id) {
+  const t = T(), r = compute(t), rate = r.pot.rate, acct = r.pot.acct;
+  let best = acct, bv = 0;
+  for (const cc in r.mem[id] || {}) { const g = r.mem[id][cc].given; const d = cc === acct ? g : rate[cc] ? g * rate[cc] : 0; if (d > bv) { bv = d; best = cc; } }
+  return best;
+}
+function simpleLines(id, c) {
+  const d = simpleData(id, c);
+  const nm = curName(c);
+  const L = [];
+  if (d.given) L.push(['أعطيتني', d.given, '']);
+  L.push(['صُرف عليك', -d.spent, d.spent ? `نصيبك من المشترك ${money(d.shared)}، والخاص ${money(d.own)}` : '']);
+  if (d.taken) L.push(['أخذتَ نقداً', -d.taken, '']);
+  if (d.moved) L.push([d.moved > 0 ? 'سُدّد عنك / نُقل إليك' : 'نُقل منك', d.moved, '']);
+  if (d.exch) L.push(['فرق تحويل عملة', d.exch, '']);
+  const rateLine = c === d.acct ? '' : `السعر: 1 ${isoCode(c)} = ${(d.rc).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${isoCode(d.acct)} (سعر الخزنة)`;
+  return { d, nm, L, rateLine };
+}
+function openSimple(id, c) {
+  if (!shown()) return;
+  c = c || defaultSimpleCur(id);
+  const { d, nm, L, rateLine } = simpleLines(id, c);
+  const sgn = (v) => (v < 0 ? '−' : v > 0 ? '+' : '') + money(Math.abs(v));
+  const miss = Object.entries(d.miss).filter(([, v]) => v);
+  showPanel(`<h2>كشف ${esc(nameOf(id))} — ب${esc(nm)}</h2>
+    <div class="chips wrap">${d.choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="${x === c}">${cur(x)}</button>`).join('')}</div>
+    <ul class="list">${L.map(([k, v, sub]) => `<li class="st"><div class="grow"><div class="st-title">${k}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
+      <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : ''}">${sgn(v)}</div></div></li>`).join('')}</ul>
+    <div class="mc-sum ${d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : ''}">${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${esc(nm.replace(/^ال/, ''))}</div>
+    ${rateLine ? `<p class="hint">${esc(rateLine)}</p>` : ''}
+    ${miss.length ? `<p class="mc-miss">لم يدخل (بلا سعر): ${esc(miss.map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '))}</p>` : ''}
+    <div class="bar"><button class="btn primary" data-act="simpleCopy" data-id="${esc(id)}" data-c="${esc(c)}">نسخ (واتساب)</button>
+    <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
+}
+function simpleText(id, c) {
+  c = c || defaultSimpleCur(id);
+  const { d, nm, L, rateLine } = simpleLines(id, c);
+  const unit = nm.replace(/^ال/, '');
+  const out = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `(بـ${unit})`, ''];
+  for (const [k, v, sub] of L) out.push(`${k}: ${money(Math.abs(v))} ${unit}${sub ? ` (${sub})` : ''}`);
+  out.push('───────', `${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${unit}`);
+  if (rateLine) out.push(rateLine);
+  const miss = Object.entries(d.miss).filter(([, v]) => v);
+  if (miss.length) out.push('لم يدخل: ' + miss.map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '));
+  return out.join('\n');
+}
+
 function openCost(id) {
   if (!shown()) return;
   const r = compute(T());
@@ -1412,6 +1486,8 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'opBack') openOp(mid);
   if (b.dataset.act === 'opDelDo') { closeSheet(); deleteOp(mid); }
   if (b.dataset.act === 'trustOpen') openTrust(mid);
+  if (b.dataset.act === 'simple') openSimple(mid, b.dataset.c);
+  if (b.dataset.act === 'simpleCopy') copyText(simpleText(mid, b.dataset.c)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'countFix') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' }); }
   if (b.dataset.act === 'newTrust') openSheet('trust_in');
   if (b.dataset.act === 'trustAdd') openSheet('trust_add', null, { trustId: mid });
@@ -1489,7 +1565,8 @@ function showPanel(html) {
 function openMemberMenu(id) {
   const name = esc(nameOf(id));
   showPanel(`<h2>${name}</h2><div class="menu">
-    ${shown() ? `<button class="btn primary" data-act="mStmt" data-id="${esc(id)}">حركة الحساب</button>` : ''}
+    ${shown() ? `<button class="btn primary" data-act="mStmt" data-id="${esc(id)}">حركة الحساب</button>
+    <button class="btn" data-act="simple" data-id="${esc(id)}">📄 كشف مبسّط</button>` : ''}
     <button class="btn" data-act="mNew" data-type="receipt" data-id="${esc(id)}">استلام من ${name}</button>
     <button class="btn" data-act="mNew" data-type="expense" data-id="${esc(id)}">مصروف شخصي على ${name}</button>
     <button class="btn" data-act="mNew" data-type="payout" data-id="${esc(id)}">دفع لـ ${name}</button>
@@ -1559,6 +1636,7 @@ function openStatement(id, unified = S.stU) {
   showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2>
     <button type="button" class="mc-sum tap ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}" data-act="stU" data-id="${esc(id)}">${sm.text} <span class="sub">${S.stU ? '▲' : '▼'}</span></button>
     ${sm.rest.length && !S.stU ? `<div class="mc-miss">لم تُحسب في الخلاصة: ${esc(sm.rest.join('، '))}</div>` : ''}
+    <button class="btn wide" data-act="simple" data-id="${esc(id)}">📄 كشف مبسّط</button>
     <p class="hint">${S.stU ? 'حركة واحدة بالدينار: العملات الأخرى مرحّلة في أعلاها (آخر الحركة) بسعرها. اضغط الخلاصة لعرض كل عملة وحدها.' : 'لكل عملة حركتها، الأحدث أولاً. «+» له، «−» عليه. اضغط الخلاصة لعرض الحركة كلها بالدينار.'}</p>${body}
     <div class="bar"><button class="btn primary" data-act="mCopy" data-id="${esc(id)}">نسخ الحركة (واتساب)</button>
     <button class="btn" data-act="mMenu" data-id="${esc(id)}">رجوع</button></div>`);
