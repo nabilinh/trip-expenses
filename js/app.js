@@ -571,8 +571,12 @@ function simpleLines(id, c) {
 function origData(id) {
   const t = T(), r = compute(t);
   const by = {};
-  const B = (c) => (by[c] ??= { given: 0, spent: 0, taken: 0, moved: 0, conv: 0 });
+  const B0 = (c) => (by[c] ??= { given: 0, spent: 0, taken: 0, moved: 0, conv: 0, items: {} });
+  let cur0 = null;
+  // كل إضافة تُحفظ مع عمليتها، لعرض «العمليات التي أتت بهذه النتيجة»
+  const B = (c) => { const x = B0(c); return new Proxy(x, { set(o, f, v) { const d = v - o[f]; o[f] = v; if (d) (o.items[f] ??= []).push({ op: cur0, v: d }); return true; } }); };
   for (const op of t.ops) {
+    cur0 = op;
     switch (op.type) {
       case 'receipt': if (op.from === id) B(op.currency).given += toC(op.amount); break;
       case 'expense':
@@ -606,12 +610,29 @@ function origData(id) {
 }
 function origRows(x) {
   const L = [];
-  if (x.given) L.push(['أعطيتني', x.given]);
-  if (x.spent) L.push(['صُرف عليك', -x.spent]);
-  if (x.taken) L.push(['أخذتَ نقداً', -x.taken]);
-  if (x.moved) L.push([x.moved > 0 ? 'سُدّد عنك / نُقل إليك' : 'نُقل منك', x.moved]);
-  if (x.conv) L.push([x.conv > 0 ? 'حُوّل إليك من عملة أخرى' : 'حُوّل منك إلى عملة أخرى', x.conv]);
+  if (x.given) L.push(['أعطيتني', x.given, 'given']);
+  if (x.spent) L.push(['صُرف عليك', -x.spent, 'spent']);
+  if (x.taken) L.push(['أخذتَ نقداً', -x.taken, 'taken']);
+  if (x.moved) L.push([x.moved > 0 ? 'سُدّد عنك / نُقل إليك' : 'نُقل منك', x.moved, 'moved']);
+  if (x.conv) L.push([x.conv > 0 ? 'حُوّل إليك من عملة أخرى' : 'حُوّل منك إلى عملة أخرى', x.conv, 'conv']);
   return L;
+}
+// العمليات التي أتت بسطر من الكشف بالعملات الأصلية
+function openOrigItems(id, c, f) {
+  const x = origData(id).find((y) => y.c === c);
+  if (!x) return;
+  const row = origRows(x).find((y) => y[2] === f);
+  const sign = f === 'spent' || f === 'taken' ? -1 : 1;
+  const r = compute(T());
+  const items = [...(x.items[f] || [])].sort((a, b) => b.op.at - a.op.at);
+  showPanel(`<h2>${esc(row ? row[0] : '')} — ب${esc(curName(c))}</h2>
+    <div class="mc-sum">${money(Math.abs(row ? row[1] : 0))} ${cur(c)}</div>
+    <p class="sub">${items.length} عملية · الأحدث أولاً · اضغط عملية لفتحها</p>
+    <ul class="list">${items.map((it) => { const l = opLine(it.op, r); const v = it.v * sign; return `<li class="st" data-act="opOpen" data-id="${esc(it.op.id)}"><div class="grow">
+      <div class="st-title">${esc(it.op.desc || it.op.note || l.title)}</div>
+      <div class="sub">${dateTime(it.op.at).slice(5)} · ${esc(TYPES[it.op.type] || '')}${it.op.type === 'expense' && toC(it.op.amount) !== Math.abs(it.v) ? ` · نصيبك من ${money(toC(it.op.amount))}` : ''}</div></div>
+      <div class="st-amt"><div class="num ${it.v * (f === 'spent' || f === 'taken' ? -1 : 1) < 0 ? 'neg' : 'pos'}">${money(Math.abs(v))}</div></div></li>`; }).join('')}</ul>
+    <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="__orig">رجوع إلى الكشف</button></div>`);
 }
 function openOrig(id) {
   const blocks = origData(id);
@@ -620,9 +641,9 @@ function openOrig(id) {
   const choices = simpleData(id, r.pot.acct).choices;
   showPanel(`<h2>كشف ${esc(nameOf(id))} — بالعملات الأصلية</h2>
     <div class="chips wrap"><button class="chip" aria-pressed="true">بالعملات الأصلية</button>${choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="false">${cur(x)}</button>`).join('')}</div>
-    <p class="hint">كل مبلغ بعملته كما حدث، بلا أسعار.</p>
+    <p class="hint">كل مبلغ بعملته كما حدث، بلا أسعار. اضغط أي سطر لترى العمليات التي أتت به.</p>
     ${blocks.map((x) => `<div class="st-head"><span>ب${esc(curName(x.c))} ${cur(x.c)}</span><b class="${x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : ''}">${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}</b></div>
-      <ul class="list">${origRows(x).map(([k, v]) => `<li class="st"><div class="grow"><div class="st-title">${k}</div></div><div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
+      <ul class="list">${origRows(x).map(([k, v, f]) => `<li class="st" data-act="origItems" data-id="${esc(id)}" data-c="${esc(x.c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div></div><div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
     <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
     <div class="bar"><button class="btn primary" data-act="origCopy" data-id="${esc(id)}">نسخ (واتساب)</button>
     <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
@@ -1559,6 +1580,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'opDelDo') { closeSheet(); deleteOp(mid); }
   if (b.dataset.act === 'trustOpen') openTrust(mid);
   if (b.dataset.act === 'simple') openSimple(mid, b.dataset.c);
+  if (b.dataset.act === 'origItems') openOrigItems(mid, b.dataset.c, b.dataset.f);
   if (b.dataset.act === 'origCopy') copyText(origText(mid)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'simpleCopy') copyText(simpleText(mid, b.dataset.c)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'countFix') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' }); }
