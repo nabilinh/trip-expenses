@@ -1426,8 +1426,11 @@ function opsListHtml() {
     const sums = Object.entries(tot).map(([c, v]) => `<b class="num">${money(v)}</b> ${cur(c)}`).join(' · ');
     head = `<div class="fsum">${ops.length} عملية${sums ? ` · المصاريف: ${sums}` : ''}</div>`;
   }
+  const byCur = localStorage.getItem('opsByCur') === '1';
+  head = `<div class="chips"><button class="chip" data-act="opsByCur" data-v="0" aria-pressed="${!byCur}">بالتاريخ (كل العملات)</button>
+    <button class="chip" data-act="opsByCur" data-v="1" aria-pressed="${byCur}">حسب العملة</button></div>` + head;
   if (!ops.length) return head + '<div class="empty">لا نتائج.</div>';
-  return head + `<ul class="list ops">${ops.map((op) => {
+  const item = (op) => {
     const l = opLine(op, r);
     const isOpen = S.open === op.id;
     let extra = '';
@@ -1447,7 +1450,17 @@ function opsListHtml() {
         <span class="grow"><span class="ttl">${l.raw ? l.title : esc(l.title)}</span>
           <span class="sub">${[TYPES[op.type], l.raw ? l.sub : esc(l.sub), dateTime(op.at)].filter(Boolean).join(' · ')}</span></span>
         <span class="num ${l.cls}">${l.amt}</span></button>${extra}</li>`;
-  }).join('')}</ul>`;
+  };
+  if (!byCur) return head + `<ul class="list ops">${ops.map(item).join('')}</ul>`;
+  // حسب العملة: لكل عملة عملياتها (الأحدث أولاً)؛ صرف العملة يظهر في العملتين
+  const groups = {};
+  for (const op of ops) {
+    const cs = op.type === 'exchange' || op.type === 'convert' ? [op.fromCurrency, op.toCurrency] : [op.currency];
+    for (const c of new Set(cs.filter(Boolean))) (groups[c] ??= []).push(op);
+  }
+  const order = t.currencies.filter((c) => groups[c]).concat(Object.keys(groups).filter((c) => !t.currencies.includes(c)));
+  return head + order.map((c) => `<div class="st-head"><span>ب${esc(curName(c))} ${cur(c)}</span><b class="sub">${groups[c].length} عملية</b></div>
+    <ul class="list ops">${groups[c].map(item).join('')}</ul>`).join('');
 }
 
 function viewPeople() {
@@ -2468,6 +2481,7 @@ main.addEventListener('click', async (e) => {
     case 'showF': S.showF = !S.showF; break;
     case 'clearF': S.filter = 'all'; S.fCur = ''; S.fMem = ''; S.fCat = ''; S.fDays = ''; break;
     case 'toggleOp': S.open = S.open === id ? null : id; S.confirm = null; break;
+    case 'opsByCur': localStorage.setItem('opsByCur', b.dataset.v); break;
     case 'editOp': {
       const op = t.ops.find((o) => o.id === id);
       openSheet(op.type, op);
