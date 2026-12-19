@@ -643,6 +643,8 @@ function cardSpec(id, c) {
     for (const x of origData(id)) {
       spec.sections.push({ head: `ب${curName(x.c)} (${isoCode(x.c)})`, headVal: x.net ? `${x.net > 0 ? 'لك' : 'عليك'} ${money(Math.abs(x.net))}` : 'صفر', headColor: x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : '',
         rows: origRows(x).map(([k, v]) => ({ label: k, value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
+      spec.sections.push({ head: `العمليات ب${curName(x.c)} — الأحدث أولاً`, headVal: 'الرصيد ↓', headColor: '',
+        rows: origOps(x).map((e) => ({ label: e.title, sub: `${dateTime(e.op.at).slice(5)} · ${e.what}`, value: (e.v < 0 ? '−' : '+') + money(Math.abs(e.v)), color: e.v < 0 ? 'neg' : 'pos', bal: money(e.bal) })) });
     }
     const sm = memberSummary(r, id);
     spec.total = { label: 'الخلاصة للتسوية (بسعر الخزنة)', value: sm.text.replace('الخلاصة: ', ''), color: sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : '' };
@@ -842,6 +844,21 @@ function openOrigItems(id, c, f) {
       <div class="st-amt"><div class="num ${it.v * (f === 'spent' || f === 'taken' ? -1 : 1) < 0 ? 'neg' : 'pos'}">${money(Math.abs(v))}</div></div></li>`; }).join('')}</ul>
     <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="__orig">رجوع إلى الكشف</button></div>`);
 }
+// عمليات عملة واحدة في الكشف بالعملات الأصلية: أثر كل عملية بعملتها والرصيد بعدها (الأحدث أولاً)
+function origOps(x) {
+  const lab = { given: 'أعطيتني', spent: 'صُرف عليك', taken: 'أخذتَ نقداً', moved: 'تسوية / نقل', conv: 'تحويل عملة' };
+  const m = new Map();
+  for (const f in x.items) for (const it of x.items[f]) {
+    const v = (f === 'spent' || f === 'taken' ? -1 : 1) * it.v;
+    const e = m.get(it.op.id) || { op: it.op, v: 0, what: new Set() };
+    e.v += v; e.what.add(lab[f]); m.set(it.op.id, e);
+  }
+  const r = compute(T());
+  const rows = [...m.values()].sort((a, b) => a.op.at - b.op.at);
+  let bal = 0;
+  for (const e of rows) { bal += e.v; e.bal = bal; e.what = [...e.what].join('، '); e.title = e.op.desc || e.op.note || opLine(e.op, r).title; }
+  return rows.reverse();
+}
 function openOrig(id) {
   const blocks = origData(id);
   const r = compute(T());
@@ -851,7 +868,11 @@ function openOrig(id) {
     <div class="chips wrap"><button class="chip" aria-pressed="true">بالعملات الأصلية</button>${choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="false">${cur(x)}</button>`).join('')}</div>
     <p class="hint">كل مبلغ بعملته كما حدث، بلا أسعار. اضغط أي سطر لترى العمليات التي أتت به.</p>
     ${blocks.map((x) => `<div class="st-head"><span>ب${esc(curName(x.c))} ${cur(x.c)}</span><b class="${x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : ''}">${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}</b></div>
-      <ul class="list">${origRows(x).map(([k, v, f]) => `<li class="st" data-act="origItems" data-id="${esc(id)}" data-c="${esc(x.c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div></div><div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
+      <ul class="list">${origRows(x).map(([k, v, f]) => `<li class="st" data-act="origItems" data-id="${esc(id)}" data-c="${esc(x.c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div></div><div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</div></div></li>`).join('')}</ul>
+      <p class="subhead">العمليات ب${esc(curName(x.c))} — الأحدث أولاً، والرصيد بعدها</p>
+      <ul class="list ops-in">${origOps(x).map((e) => `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow"><div class="st-title">${esc(e.title)}</div>
+        <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(e.what)}</div></div>
+        <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)}</div><div class="sub num">${money(e.bal)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
     <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
     <div class="actions"><button class="btn primary" data-act="sharePdf" data-id="${esc(id)}" data-c="__orig">📄 مشاركة PDF</button>
     <button class="btn" data-act="shareImg" data-id="${esc(id)}" data-c="__orig">🖼️ صورة</button></div>
@@ -865,6 +886,8 @@ function origText(id) {
     out.push('', `ب${curName(x.c)} (${isoCode(x.c)}):`);
     for (const [k, v] of origRows(x)) out.push(`  ${k}: ${money(Math.abs(v))}`);
     out.push(`  الصافي: ${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}`);
+    out.push('  العمليات (الأحدث أولاً):');
+    for (const e of origOps(x)) out.push(`   ${dateTime(e.op.at).slice(5)} ${e.title}: ${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ← الرصيد ${money(e.bal)}`);
   }
   out.push('', `للتسوية بسعر الخزنة: ${memberSummary(r, id).text}`);
   return out.join('\n');
