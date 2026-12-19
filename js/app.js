@@ -244,13 +244,13 @@ function viewHome() {
     </section>`;
   }).join('');
 
-  const actions1 = `<div class="actions">
+  const actions1 = `<div class="actions top3">
     <button class="btn primary" data-act="new" data-type="expense">＋ مصروف</button>
-    <button class="btn" data-act="new" data-type="receipt">＋ استلام</button></div>`;
+    <button class="btn" data-act="new" data-type="receipt">＋ استلام</button>
+    <button class="btn" data-act="new" data-type="payout">دفع لفرد</button></div>`;
   const actions = `<div class="actions three">
     <button class="btn" data-act="new" data-type="exchange">صرف عملة</button>
     <button class="btn" data-act="trustMenu">أمانة</button>
-    <button class="btn" data-act="new" data-type="payout">دفع لفرد</button>
     <button class="btn" data-act="new" data-type="transfer">نقل بين حسابين</button>
     <button class="btn" data-act="new" data-type="convert">تحويل رصيد</button>
     <button class="btn" data-act="count">جرد النقد</button>
@@ -1183,7 +1183,7 @@ function membersCard(r) {
     const sm = memberSummary(r, m.id);
     return `<button type="button" class="srow mrow" data-act="mStmtCard" data-id="${esc(m.id)}">
       <span>${esc(m.name)}</span><b class="num ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}">${balWord(sm.v)} ${sm.v ? money(Math.abs(sm.v)) : ''}</b>
-      <span class="sub">${sm.rest.length ? '+ ' + esc(sm.rest.join('، ')) : '‹'}</span>${gaveTook(m.id)}</button>`;
+      <span class="sub">${sm.rest.length ? '+ ' + esc(sm.rest.join('، ')) : '‹'}</span></button>`;
   }).join('');
   if (!rows) return '';
   return `<section class="sumcard"><div class="sumhead"><h2>الأفراد</h2><span class="sub">الخلاصة بالدينار · اضغط للحركة</span></div>${rows}</section>`;
