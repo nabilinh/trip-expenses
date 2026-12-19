@@ -564,6 +564,14 @@ function simpleLines(id, c) {
   if (d.taken) L.push(['أخذتَ نقداً', -d.taken, '', 'taken']);
   if (d.moved) L.push([d.moved > 0 ? 'سُدّد عنك / نُقل إليك' : 'نُقل منك', d.moved, '', 'moved']);
   if (d.exch) L.push(['فرق تحويل عملة', d.exch, '', 'exch']);
+  // مصدر كل سطر بعملاته الأصلية (سطر خفيف تحته)
+  const od = origData(id);
+  const fm = { given: 'given', spent: 'spent', taken: 'taken', moved: 'moved', exch: 'conv' };
+  for (const row of L) {
+    const parts = od.filter((x) => x[fm[row[3]]]).map((x) => `${money(Math.abs(x[fm[row[3]]]))} ${isoCode(x.c)}${d.choices.includes(x.c) ? '' : ' (بلا سعر، لم يدخل)'}`);
+    const only = od.filter((x) => x[fm[row[3]]]);
+    row[4] = !parts.length || (only.length === 1 && only[0].c === c) ? '' : `من: ${parts.map((q) => '\u2068' + q + '\u2069').join(' + ')}${only.some((x) => x.c !== c) ? ` ← حُوّلت إلى ${isoCode(c)} بسعر الخزنة` : ''}`;
+  }
   const rateLine = c === d.acct ? '' : `السعر: 1 ${isoCode(c)} = ${(d.rc).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${isoCode(d.acct)} (سعر الخزنة)`;
   return { d, nm, L, rateLine };
 }
@@ -642,7 +650,7 @@ function cardSpec(id, c) {
     c = c || defaultSimpleCur(id);
     const { d, L, rateLine } = simpleLines(id, c);
     spec.badge = `ب${curName(c)}`;
-    spec.sections.push({ head: '', rows: L.map(([k, v, sub]) => ({ label: k, sub, value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
+    spec.sections.push({ head: '', rows: L.map(([k, v, sub, , src]) => ({ label: k, sub: [sub, src].filter(Boolean).join(' · '), value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
     spec.total = { label: d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب', value: `${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${unit(c)}`, color: d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : '' };
     if (rateLine) spec.notes.push(rateLine);
     const miss = Object.entries(d.miss).filter(([, v]) => v);
@@ -664,7 +672,7 @@ function drawCard(spec) {
   const x = cv.getContext('2d');
   x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
   x.direction = 'rtl';
-  const txt = (s, X, Y, size, color, weight = 400, align = 'right', dir = 'rtl') => { x.font = `${weight} ${size}px ${FF}`; x.fillStyle = color; x.textAlign = align; x.direction = dir; x.fillText(s, X, Y); };
+  const txt = (s, X, Y, size, color, weight = 400, align = 'right', dir = 'rtl', mw) => { x.font = `${weight} ${size}px ${FF}`; x.fillStyle = color; x.textAlign = align; x.direction = dir; mw ? x.fillText(s, X, Y, mw) : x.fillText(s, X, Y); };
   // الرأس
   x.fillStyle = C.brand; x.fillRect(0, 0, W, 220);
   txt(spec.title, W - P, 98, 58, '#fff', 800);
@@ -679,7 +687,7 @@ function drawCard(spec) {
       const rh = r.sub ? 120 : 92;
       if (i) { x.fillStyle = C.line; x.fillRect(P, y, W - 2 * P, 2); }
       txt(r.label, W - P - 8, y + 58, 38, C.ink, 600);
-      if (r.sub) txt(r.sub, W - P - 8, y + 100, 26, C.muted);
+      if (r.sub) txt(r.sub, W - P - 8, y + 100, 26, C.muted, 400, 'right', 'rtl', W - 2 * P - 16);
       txt(r.value, P + 8, y + 60, 42, C[r.color] || C.ink, 800, 'left', 'ltr');
       y += rh;
     });
@@ -805,7 +813,7 @@ function openSimple(id, c) {
   const miss = Object.entries(d.miss).filter(([, v]) => v);
   showPanel(`<h2>كشف ${esc(nameOf(id))} — ب${esc(nm)}</h2>
     <div class="chips wrap"><button class="chip" data-act="simple" data-id="${esc(id)}" data-c="__orig" aria-pressed="false">بالعملات الأصلية</button>${d.choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="${x === c}">${cur(x)}</button>`).join('')}</div>
-    <ul class="list">${L.map(([k, v, sub, f]) => `<li class="st" data-act="simpleItems" data-id="${esc(id)}" data-c="${esc(c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div>
+    <ul class="list">${L.map(([k, v, sub, f, src]) => `<li class="st" data-act="simpleItems" data-id="${esc(id)}" data-c="${esc(c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}${src ? `<div class="src">${esc(src)}</div>` : ''}</div>
       <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : ''}">${sgn(v)}</div></div></li>`).join('')}</ul>
     <div class="mc-sum ${d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : ''}">${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${esc(nm.replace(/^ال/, ''))}</div>
     ${rateLine ? `<p class="hint">${esc(rateLine)}</p>` : ''}
@@ -820,7 +828,7 @@ function simpleText(id, c) {
   const { d, nm, L, rateLine } = simpleLines(id, c);
   const unit = nm.replace(/^ال/, '');
   const out = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `(بـ${unit})`, ''];
-  for (const [k, v, sub] of L) out.push(`${k}: ${money(Math.abs(v))} ${unit}${sub ? ` (${sub})` : ''}`);
+  for (const [k, v, sub, , src] of L) { out.push(`${k}: ${money(Math.abs(v))} ${unit}${sub ? ` (${sub})` : ''}`); if (src) out.push(`   ${src}`); }
   out.push('───────', `${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${unit}`);
   if (rateLine) out.push(rateLine);
   const miss = Object.entries(d.miss).filter(([, v]) => v);

@@ -308,3 +308,4 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .cash .cstm { min-height: 34px; font-size: 13px; }
 .srow .gt { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted, #666); margin-top: -4px; }
 .srow .gt b { font-size: 13px; font-weight: 700; color: var(--ink, inherit); }
+.st .src { font-size: 12px; color: var(--muted, #888); opacity: .8; margin-top: 2px; }
