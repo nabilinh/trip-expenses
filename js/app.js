@@ -779,6 +779,16 @@ async function savePdf(id, c) {
   downloadBlob(`حساب-${nameOf(id)}-${today()}.pdf`, blob);
   toast('حُفظ في «التنزيلات»');
 }
+// فتح ملف PDF مباشرة في قارئ الهاتف بلا مشاركة
+async function openPdf(id, c) {
+  toast('يُفتح ملف PDF…');
+  const blob = await makePdf(drawCard(cardSpec(id, c), 2));
+  const file = new File([blob], `حساب-${nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
+  const url = URL.createObjectURL(file);
+  const w = window.open(url, '_blank');
+  if (!w) downloadBlob(file.name, file);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 // عرض الكشف داخل البرنامج بلا إرسال؛ الضغط على الصورة يكبّرها
 function viewCard(id, c) {
   const cv = drawCard(cardSpec(id, c), 2);
@@ -895,7 +905,7 @@ function openOrig(id) {
         <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(e.what)}</div></div>
         <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)}</div><div class="sub num">${money(e.bal)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
     <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
-    <div class="actions three"><button class="btn primary" data-act="viewCard" data-id="${esc(id)}" data-c="__orig">👁️ عرض</button>
+    <div class="actions three"><button class="btn primary" data-act="viewCard" data-id="${esc(id)}" data-c="__orig">👁️ فتح PDF</button>
     <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="__orig">⬇️ حفظ PDF</button>
     <button class="btn" data-act="sharePdf" data-id="${esc(id)}" data-c="__orig">📤 مشاركة PDF</button></div>
     <button class="btn sm dlink" data-act="shareImg" data-id="${esc(id)}" data-c="__orig">🖼️ مشاركة صورة</button>
@@ -930,7 +940,7 @@ function openSimple(id, c) {
     ${rateLine ? `<p class="hint">${esc(rateLine)}</p>` : ''}
     ${miss.length ? `<p class="mc-miss">لم يدخل (بلا سعر): ${esc(miss.map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '))}</p>` : ''}
     <p class="hint">اضغط أي سطر لترى العمليات التي أتت به.</p>
-    <div class="actions three"><button class="btn primary" data-act="viewCard" data-id="${esc(id)}" data-c="${esc(c)}">👁️ عرض</button>
+    <div class="actions three"><button class="btn primary" data-act="viewCard" data-id="${esc(id)}" data-c="${esc(c)}">👁️ فتح PDF</button>
     <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="${esc(c)}">⬇️ حفظ PDF</button>
     <button class="btn" data-act="sharePdf" data-id="${esc(id)}" data-c="${esc(c)}">📤 مشاركة PDF</button></div>
     <button class="btn sm dlink" data-act="shareImg" data-id="${esc(id)}" data-c="${esc(c)}">🖼️ مشاركة صورة</button>
@@ -1887,7 +1897,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'shareImg') shareImage(mid, b.dataset.c);
   if (b.dataset.act === 'sharePdf') sharePdf(mid, b.dataset.c);
   if (b.dataset.act === 'savePdf') savePdf(mid, b.dataset.c);
-  if (b.dataset.act === 'viewCard') viewCard(mid, b.dataset.c);
+  if (b.dataset.act === 'viewCard') openPdf(mid, b.dataset.c);
   if (b.dataset.act === 'zoomCard') b.classList.toggle('big');
   if (b.dataset.act === 'origItems') openOrigItems(mid, b.dataset.c, b.dataset.f);
   if (b.dataset.act === 'origCopy') copyText(origText(mid)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
