@@ -643,8 +643,13 @@ function cardSpec(id, c) {
     for (const x of origData(id)) {
       spec.sections.push({ head: `ب${curName(x.c)} (${isoCode(x.c)})`, headVal: x.net ? `${x.net > 0 ? 'لك' : 'عليك'} ${money(Math.abs(x.net))}` : 'صفر', headColor: x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : '',
         rows: origRows(x).map(([k, v]) => ({ label: k, value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
-      spec.sections.push({ head: `العمليات ب${curName(x.c)} — الأحدث أولاً`, headVal: 'الرصيد ↓', headColor: '',
+      if (!byDate()) spec.sections.push({ head: `العمليات ب${curName(x.c)} — الأحدث أولاً`, headVal: 'الرصيد ↓', headColor: '',
         rows: origOps(x, id).map((e) => ({ label: e.title, sub: [dateTime(e.op.at).slice(5), e.what, e.det].filter(Boolean).join(' · '), value: (e.v < 0 ? '−' : '+') + money(Math.abs(e.v)), color: e.v < 0 ? 'neg' : 'pos', bal: money(e.bal) })) });
+    }
+    if (byDate()) {
+      const all = origAll(id, origData(id));
+      if (all.length) spec.sections.push({ head: 'كل العمليات بالتاريخ — الأحدث أولاً', headVal: 'الرصيد ↓', headColor: '',
+        rows: all.map((e) => ({ label: e.title, sub: [dateTime(e.op.at).slice(5), e.what, e.det].filter(Boolean).join(' · '), value: `${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${isoCode(e.c)}`, color: e.v < 0 ? 'neg' : 'pos', bal: `${money(e.bal)} ${isoCode(e.c)}` })) });
     }
     const sm = memberSummary(r, id);
     spec.total = { label: 'الخلاصة للتسوية (بسعر الخزنة)', value: sm.text.replace('الخلاصة: ', ''), color: sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : '' };
@@ -890,6 +895,13 @@ function origOps(x, id) {
   for (const e of rows) { bal += e.v; e.bal = bal; e.what = [...e.what].join('، '); e.title = e.op.desc || e.op.note || opLine(e.op, r).title; e.det = opDetail(e.op, id, ''); }
   return rows.reverse();
 }
+const byDate = () => localStorage.getItem('stByDate') === '1';
+// كل عمليات الكشف بالعملات الأصلية معاً بالتاريخ، الأحدث أولاً (كل مبلغ بعملته ورصيدها)
+function origAll(id, blocks) {
+  const all = [];
+  for (const x of blocks) origOps(x, id).forEach((e, i) => all.push({ ...e, c: x.c, i }));
+  return all.sort((a, b) => b.op.at - a.op.at || a.i - b.i);
+}
 function openOrig(id) {
   const blocks = origData(id);
   const r = compute(T());
@@ -898,12 +910,18 @@ function openOrig(id) {
   showPanel(`<h2>كشف ${esc(nameOf(id))} — بالعملات الأصلية</h2>
     <div class="chips wrap"><button class="chip" aria-pressed="true">بالعملات الأصلية</button>${choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="false">${cur(x)}</button>`).join('')}</div>
     <p class="hint">كل مبلغ بعملته كما حدث، بلا أسعار. اضغط أي سطر لترى العمليات التي أتت به.</p>
+    <div class="chips"><button class="chip" data-act="origByDate" data-id="${esc(id)}" data-v="0" aria-pressed="${!byDate()}">العمليات حسب العملة</button>
+      <button class="chip" data-act="origByDate" data-id="${esc(id)}" data-v="1" aria-pressed="${byDate()}">بالتاريخ (كل العملات)</button></div>
     ${blocks.map((x) => `<div class="st-head"><span>ب${esc(curName(x.c))} ${cur(x.c)}</span><b class="${x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : ''}">${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}</b></div>
       <ul class="list">${origRows(x).map(([k, v, f]) => `<li class="st" data-act="origItems" data-id="${esc(id)}" data-c="${esc(x.c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div></div><div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</div></div></li>`).join('')}</ul>
-      <p class="subhead">العمليات ب${esc(curName(x.c))} — الأحدث أولاً، والرصيد بعدها</p>
+      ${byDate() ? '' : `<p class="subhead">العمليات ب${esc(curName(x.c))} — الأحدث أولاً، والرصيد بعدها</p>
       <ul class="list ops-in">${origOps(x, id).map((e) => `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow"><div class="st-title">${esc(e.title)}</div>
         <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(e.what)}</div>${e.det ? `<div class="src">${esc(e.det)}</div>` : ''}</div>
-        <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)}</div><div class="sub num">${money(e.bal)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
+        <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)}</div><div class="sub num">${money(e.bal)}</div></div></li>`).join('')}</ul>`}`).join('') || '<div class="empty">لا توجد حركة.</div>'}
+    ${byDate() && blocks.length ? `<p class="subhead">كل العمليات بالتاريخ — الأحدث أولاً، وكل مبلغ بعملته ورصيدها بعده</p>
+      <ul class="list ops-in">${origAll(id, blocks).map((e) => `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow"><div class="st-title">${esc(e.title)}</div>
+        <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(e.what)}</div>${e.det ? `<div class="src">${esc(e.det)}</div>` : ''}</div>
+        <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)} <small>${esc(isoCode(e.c))}</small></div><div class="sub num">${money(e.bal)} ${esc(isoCode(e.c))}</div></div></li>`).join('')}</ul>` : ''}
     <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
     <div class="actions three"><button class="btn primary" data-act="viewCard" data-id="${esc(id)}" data-c="__orig">👁️ فتح PDF</button>
     <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="__orig">⬇️ حفظ PDF</button>
@@ -919,8 +937,13 @@ function origText(id) {
     out.push('', `ب${curName(x.c)} (${isoCode(x.c)}):`);
     for (const [k, v] of origRows(x)) out.push(`  ${k}: ${money(Math.abs(v))}`);
     out.push(`  الصافي: ${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}`);
+    if (byDate()) continue;
     out.push('  العمليات (الأحدث أولاً):');
     for (const e of origOps(x, id)) out.push(`   ${dateTime(e.op.at).slice(5)} ${e.title}${e.det ? ' (' + e.det + ')' : ''}: ${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ← الرصيد ${money(e.bal)}`);
+  }
+  if (byDate()) {
+    out.push('', 'كل العمليات بالتاريخ (الأحدث أولاً):');
+    for (const e of origAll(id, origData(id))) out.push(`   ${dateTime(e.op.at).slice(5)} ${e.title}${e.det ? ' (' + e.det + ')' : ''}: ${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${isoCode(e.c)} ← الرصيد ${money(e.bal)} ${isoCode(e.c)}`);
   }
   out.push('', `للتسوية بسعر الخزنة: ${memberSummary(r, id).text}`);
   return out.join('\n');
@@ -1922,6 +1945,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
   if (b.dataset.act === 'stU') { openStatement(mid, !S.stU); return; }
+  if (b.dataset.act === 'origByDate') { localStorage.setItem('stByDate', b.dataset.v); openOrig(mid); return; }
   if (b.dataset.act === 'stByDate') { localStorage.setItem('stByDate', b.dataset.v); openStatement(mid, false); return; }
   if (b.dataset.act === 'mCopy') copyText(statementText(mid)).then((ok) => toast(ok ? 'نُسخت الحركة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'mEdit') { closeSheet(); S.tab = 'people'; S.edit = 'm:' + mid; S.confirm = null; render(); $('#editName')?.focus(); }
