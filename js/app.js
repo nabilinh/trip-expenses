@@ -580,18 +580,18 @@ function memItems(id) {
   const t = T(), r = compute(t), PI = r.pot;
   const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100] : [c, cents];
   const out = [];
-  const push = (op, f, c, v) => { if (v) out.push({ op, f, c, v }); };
+  const push = (op, f, c, v, oc = c, ov = v) => { if (v) out.push({ op, f, c, v, oc, ov }); };
   for (const op of t.ops) {
     switch (op.type) {
       case 'payout': if (op.to === id && op.purpose !== 'advance') {
         const a = toC(op.amount);
         const [mc, mv] = op.dCur ? [op.dCur, toC(op.dAmount)] : op.dv || !PI.bought[op.currency] ? [op.currency, a] : conv(op.currency, a);
-        push(op, 'taken', mc, mv);
+        push(op, 'taken', mc, mv, op.currency, a);
       } break;
       case 'receipt': if (op.from === id) push(op, 'given', op.currency, toC(op.amount)); break;
       case 'expense':
         if (op.paidBy === id) push(op, 'given', op.currency, toC(op.amount));
-        for (const p of partsOf(t, op)) if (p.id === id) { const [mc, mv] = op.paidBy ? [op.currency, p.cents] : conv(op.currency, p.cents); push(op, 'spent', mc, mv); }
+        for (const p of partsOf(t, op)) if (p.id === id) { const [mc, mv] = op.paidBy ? [op.currency, p.cents] : conv(op.currency, p.cents); push(op, 'spent', mc, mv, op.currency, p.cents); }
         break;
       case 'exchange': {
         if (PI.pot.has(op.id)) break;
@@ -652,6 +652,18 @@ function cardSpec(id, c) {
     spec.badge = `ب${curName(c)}`;
     spec.sections.push({ head: '', rows: L.map(([k, v, sub, , src]) => ({ label: k, sub: [sub, src].filter(Boolean).join(' · '), value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
     spec.total = { label: d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب', value: `${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${unit(c)}`, color: d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : '' };
+    // الحركة الكاملة بعملة الكشف
+    const mv = movesIn(id, c);
+    if (mv.length) {
+      const R = (v) => Math.round(v / 100) * 100;
+      spec.sections.push({ head: `الحركة بالتفصيل (${isoCode(c)}) — الأحدث أولاً`, headVal: 'الرصيد ↓', headColor: '', rows: mv.map((e) => {
+        const l = opLine(e.op, r);
+        const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)}`).join(' + ');
+        const v = R(e.v);
+        return { label: e.op.desc || e.op.note || l.title, sub: [dateTime(e.op.at).slice(5), TYPES[e.op.type] || '', o ? 'من ' + o : '', e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
+          value: v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—', color: v < 0 ? 'neg' : v > 0 ? 'pos' : '', bal: money(R(e.bal)) };
+      }) });
+    }
     if (rateLine) spec.notes.push(rateLine);
     const miss = Object.entries(d.miss).filter(([, v]) => v);
     if (miss.length) spec.notes.push('لم يدخل (بلا سعر): ' + miss.map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '));
@@ -666,7 +678,7 @@ function drawCard(spec) {
   const FF = getComputedStyle(document.body).fontFamily || 'sans-serif';
   // ارتفاع تقريبي
   let H = 250 + 40;
-  for (const s of spec.sections) { if (s.head) H += 90; for (const r of s.rows) H += r.sub ? 120 : 92; H += 24; }
+  for (const s of spec.sections) { if (s.head) H += 90; for (const r of s.rows) H += r.sub || r.bal ? 120 : 92; H += 24; }
   H += 150 + spec.notes.length * 52 + 70;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
@@ -680,14 +692,15 @@ function drawCard(spec) {
   if (spec.badge) { x.font = `700 30px ${FF}`; const bw = x.measureText(spec.badge).width + 48; x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.roundRect(P, 70, bw, 56, 28); x.fill(); txt(spec.badge, P + bw / 2, 108, 30, '#fff', 700, 'center'); }
   let y = 260;
   for (const s of spec.sections) {
-    if (s.head) { txt(s.head, W - P, y + 40, 36, C.ink, 800); if (s.headVal) txt(s.headVal, P, y + 40, 38, C[s.headColor] || C.ink, 800, 'left', 'rtl'); y += 70; }
-    const h = s.rows.reduce((a, r) => a + (r.sub ? 120 : 92), 0);
+    if (s.head) { txt(s.head, W - P, y + 40, 34, C.ink, 800, 'right', 'rtl', W - 2 * P - 220); if (s.headVal) txt(s.headVal, P, y + 40, s.headColor ? 38 : 28, C[s.headColor] || C.muted, 800, 'left', 'rtl'); y += 70; }
+    const h = s.rows.reduce((a, r) => a + (r.sub || r.bal ? 120 : 92), 0);
     x.fillStyle = '#fff'; x.beginPath(); x.roundRect(P - 16, y, W - 2 * P + 32, h, 24); x.fill();
     s.rows.forEach((r, i) => {
-      const rh = r.sub ? 120 : 92;
+      const rh = r.sub || r.bal ? 120 : 92;
       if (i) { x.fillStyle = C.line; x.fillRect(P, y, W - 2 * P, 2); }
       txt(r.label, W - P - 8, y + 58, 38, C.ink, 600);
-      if (r.sub) txt(r.sub, W - P - 8, y + 100, 26, C.muted, 400, 'right', 'rtl', W - 2 * P - 16);
+      if (r.sub) txt(r.sub, W - P - 8, y + 100, 26, C.muted, 400, 'right', 'rtl', W - 2 * P - (r.bal ? 220 : 16));
+      if (r.bal) txt(r.bal, P + 8, y + 100, 28, C.muted, 600, 'left', 'ltr');
       txt(r.value, P + 8, y + 60, 42, C[r.color] || C.ink, 800, 'left', 'ltr');
       y += rh;
     });
@@ -838,8 +851,7 @@ function movesIn(id, c) {
     const sv = (it.f === 'spent' || it.f === 'taken' ? -1 : 1) * it.v;
     const e = byOp.get(it.op.id) || { op: it.op, v: 0, miss: [], orig: {} };
     const w = toShow(it.c, sv);
-    if (w == null) e.miss.push(`${money(Math.abs(sv))} ${isoCode(it.c)}`); else e.v += w;
-    e.orig[it.c] = (e.orig[it.c] || 0) + sv;
+    if (w == null) e.miss.push(`${money(Math.abs(sv))} ${isoCode(it.c)}`); else { e.v += w; e.orig[it.oc] = (e.orig[it.oc] || 0) + (sv < 0 ? -1 : 1) * Math.abs(it.ov); }
     byOp.set(it.op.id, e);
   }
   const rows = [...byOp.values()].sort((a, b) => a.op.at - b.op.at);
