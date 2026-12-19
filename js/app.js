@@ -568,9 +568,9 @@ function simpleLines(id, c) {
   const od = origData(id);
   const fm = { given: 'given', spent: 'spent', taken: 'taken', moved: 'moved', exch: 'conv' };
   for (const row of L) {
-    const parts = od.filter((x) => x[fm[row[3]]]).map((x) => `${money(Math.abs(x[fm[row[3]]]))} ${isoCode(x.c)}${d.choices.includes(x.c) ? '' : ' (بلا سعر، لم يدخل)'}`);
+    const parts = od.filter((x) => x[fm[row[3]]]).map((x) => `\u2068${money(Math.abs(x[fm[row[3]]]))} ${isoCode(x.c)}\u2069${d.choices.includes(x.c) ? '' : ' (بلا سعر، لم يدخل)'}`);
     const only = od.filter((x) => x[fm[row[3]]]);
-    row[4] = !parts.length || (only.length === 1 && only[0].c === c) ? '' : `من: ${parts.map((q) => '\u2068' + q + '\u2069').join(' + ')}${only.some((x) => x.c !== c) ? ` ← حُوّلت إلى ${isoCode(c)} بسعر الخزنة` : ''}`;
+    row[4] = !parts.length || (only.length === 1 && only[0].c === c) ? '' : `من: ${parts.join(' + ')}${only.some((x) => x.c !== c) ? ` ← حُوّلت إلى ${isoCode(c)} بسعر الخزنة` : ''}`;
   }
   const rateLine = c === d.acct ? '' : `السعر: 1 ${isoCode(c)} = ${(d.rc).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${isoCode(d.acct)} (سعر الخزنة)`;
   return { d, nm, L, rateLine };
@@ -820,8 +820,51 @@ function openSimple(id, c) {
     ${miss.length ? `<p class="mc-miss">لم يدخل (بلا سعر): ${esc(miss.map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '))}</p>` : ''}
     <p class="hint">اضغط أي سطر لترى العمليات التي أتت به.</p>
     <button class="btn wide primary" data-act="shareImg" data-id="${esc(id)}" data-c="${esc(c)}">🖼️ مشاركة صورة (واتساب)</button>
+    ${movesHtml(id, c)}
     <div class="bar"><button class="btn" data-act="simpleCopy" data-id="${esc(id)}" data-c="${esc(c)}">نسخ نصاً</button>
     <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
+}
+// الحركة بالتفصيل بعملة الكشف: كل عملية محوّلة بسعر الخزنة، والرصيد بعد كل عملية (الأحدث أولاً)
+function movesIn(id, c) {
+  const r = compute(T()), acct = r.pot.acct, rate = r.pot.rate;
+  const rc = c === acct ? 1 : rate[c];
+  const toShow = (cc, v) => {
+    if (cc === c) return v;
+    const a = cc === acct ? v : rate[cc] ? v * rate[cc] : null; // بقروش عملة الحساب
+    return a == null ? null : a / rc;
+  };
+  const byOp = new Map();
+  for (const it of memItems(id)) {
+    const sv = (it.f === 'spent' || it.f === 'taken' ? -1 : 1) * it.v;
+    const e = byOp.get(it.op.id) || { op: it.op, v: 0, miss: [], orig: {} };
+    const w = toShow(it.c, sv);
+    if (w == null) e.miss.push(`${money(Math.abs(sv))} ${isoCode(it.c)}`); else e.v += w;
+    e.orig[it.c] = (e.orig[it.c] || 0) + sv;
+    byOp.set(it.op.id, e);
+  }
+  const rows = [...byOp.values()].sort((a, b) => a.op.at - b.op.at);
+  let bal = 0;
+  for (const e of rows) { bal += e.v; e.bal = bal; }
+  return rows.reverse();
+}
+function movesHtml(id, c) {
+  const rows = movesIn(id, c);
+  if (!rows.length) return '';
+  const r = compute(T());
+  const R = (v) => Math.round(v / 100) * 100;
+  return `<div class="st-head"><span>الحركة بالتفصيل — ب${esc(curName(c))} ${cur(c)}</span></div>
+    <p class="hint">كل عملية محوّلة إلى ${esc(isoCode(c))} بسعر الخزنة، والرصيد بعدها. الأحدث أولاً. «+» لك، «−» عليك.</p>
+    <ul class="list">${rows.map((e) => {
+      const l = opLine(e.op, r);
+      const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `\u2068${money(Math.abs(v))} ${isoCode(cc)}\u2069`).join(' + ');
+      const v = R(e.v);
+      return `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow">
+        <div class="st-title">${esc(e.op.desc || e.op.note || l.title)}</div>
+        <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(TYPES[e.op.type] || '')}</div>
+        ${o ? `<div class="src">من ${esc(o)}</div>` : ''}${e.miss.length ? `<div class="src">بلا سعر: ${esc(e.miss.join('، '))}</div>` : ''}</div>
+        <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : 'sub'}">${v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—'}</div>
+        <div class="sub num">${money(R(e.bal))}</div></div></li>`;
+    }).join('')}</ul>`;
 }
 function simpleText(id, c) {
   c = c || defaultSimpleCur(id);
