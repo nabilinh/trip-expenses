@@ -1097,13 +1097,24 @@ function openCost(id) {
   const rows = costRows(r, id);
   const x = costTable(r).find((y) => y.m.id === id) || { shared: 0, own: 0, total: 0, miss: {} };
   const tag = { shared: 'نصيبه من المشترك (الكل)', some: 'خاص — مع ', personal: 'خاص به وحده', cash: 'خاص — نقد' };
+  const byCur = localStorage.getItem('costByCur') === '1';
+  const li = (w) => `<li class="st" data-act="opOpen" data-id="${esc(w.op.id)}"><div class="grow"><div class="st-title">${esc(w.title)}</div>
+      <div class="sub">${dateTime(w.op.at).slice(5)} · ${tag[w.key]}${w.key === 'some' ? esc(w.with) : ''}${w.c !== r.pot.acct ? ` · ${money(w.v)} ${isoCode(w.c)}` : ''}</div></div>
+      <div class="st-amt"><div class="num">${w.d == null ? '—' : money(w.d)}</div></div></li>`;
+  const gm = {};
+  for (const w of rows) (gm[w.c] ??= []).push(w);
+  const groups = T().currencies.filter((c) => gm[c]).concat(Object.keys(gm).filter((c) => !T().currencies.includes(c))).map((c) => [c, gm[c]]);
   showPanel(`<h2>تكلفة الرحلة على ${esc(nameOf(id))}</h2>
     <div class="mc-sum">المجموع: ${money(x.total)} دينار</div>
     <p class="sub">نصيبه المشترك ${money(x.shared)} · الخاص ${money(x.own)}</p>
     ${Object.keys(x.miss).length ? `<p class="mc-miss">لم تُحسب (بلا سعر): ${esc(missText(x.miss))}</p>` : ''}
-    <ul class="list">${rows.map((w) => `<li class="st" data-act="opOpen" data-id="${esc(w.op.id)}"><div class="grow"><div class="st-title">${esc(w.title)}</div>
-      <div class="sub">${dateTime(w.op.at).slice(5)} · ${tag[w.key]}${w.key === 'some' ? esc(w.with) : ''}${w.c !== r.pot.acct ? ` · ${money(w.v)} ${isoCode(w.c)}` : ''}</div></div>
-      <div class="st-amt"><div class="num">${w.d == null ? '—' : money(w.d)}</div></div></li>`).join('')}</ul>
+    <div class="chips"><button class="chip" data-act="costByCur" data-id="${esc(id)}" data-v="0" aria-pressed="${!byCur}">بالتاريخ (كل العملات)</button>
+      <button class="chip" data-act="costByCur" data-id="${esc(id)}" data-v="1" aria-pressed="${byCur}">حسب العملة</button></div>
+    ${byCur ? groups.map(([c, ws]) => {
+      const sv = ws.reduce((a, w) => a + w.v, 0), sd = ws.some((w) => w.d == null) ? null : ws.reduce((a, w) => a + w.d, 0);
+      return `<div class="st-head"><span>ب${esc(curName(c))} ${cur(c)}</span><b><bdi>${money(sv)} ${esc(isoCode(c))}</bdi>${c !== r.pot.acct && sd != null ? ` <span class="sub">= ${money(sd)} دينار</span>` : ''}</b></div>
+      <ul class="list">${ws.map(li).join('')}</ul>`;
+    }).join('') : `<ul class="list">${rows.map(li).join('')}</ul>`}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
@@ -2010,6 +2021,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
   if (b.dataset.act === 'stU') { openStatement(mid, !S.stU); return; }
+  if (b.dataset.act === 'costByCur') { localStorage.setItem('costByCur', b.dataset.v); openCost(mid); return; }
   if (b.dataset.act === 'trustAll') { if (b.dataset.v === 'all') return openTrustAll(''); localStorage.setItem('trustAll', b.dataset.v); if (b.dataset.v === '1') openTrustAll(mid); else { localStorage.setItem('trustAll', '0'); openTrust(mid); } return; }
   if (b.dataset.act === 'cashAll') { localStorage.setItem('cashAll', b.dataset.v); openCashStmt(b.dataset.c); return; }
   if (b.dataset.act === 'origByDate') { localStorage.setItem('stByDate', b.dataset.v); openOrig(mid); return; }
