@@ -471,6 +471,7 @@ function openTrustMenu() {
   showPanel(`<h2>الأمانات</h2>
     <button class="btn primary wide" data-act="newTrust">＋ استلام أمانة جديدة</button>
     ${open.length ? `<p class="hint">أو اختر أمانة لـ«دفع منها» أو «استلام لها»:</p>
+    <button class="btn sm dlink" data-act="trustAll" data-id="" data-v="all">حركة كل الأمانات بالتاريخ ‹</button>
     <ul class="list">${open.map((x) => `<li class="st" data-act="trustOpen" data-id="${esc(x.op.id)}"><div class="grow">
       <div class="st-title">من ${esc(x.op.from || '—')} إلى ${esc(x.op.to || '—')}</div>
       <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}</div></div>
@@ -478,10 +479,37 @@ function openTrustMenu() {
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 // فتح أمانة: ملخصها وحركتها، و«دفع منها» و«استلام لها»
+// كل الأمانات معاً بالتاريخ، الأحدث أولاً؛ كل مبلغ بعملته وباقي أمانته بعده
+function openTrustAll(id) {
+  const t = T(), r = compute(t);
+  const list = [];
+  for (const tid in r.trusts) {
+    const tr = r.trusts[tid];
+    let bal = 0;
+    [tr.op, ...t.ops.filter((o) => o.trustId === tid)].sort((a, b) => a.at - b.at).forEach((o, i) => {
+      const v = (o.type === 'trust_out' ? -1 : 1) * toC(o.amount); bal += v;
+      list.push({ o, v, bal, i, tr });
+    });
+  }
+  list.sort((a, b) => b.o.at - a.o.at || b.i - a.i);
+  showPanel(`<h2>حركة كل الأمانات</h2>
+    ${id ? `<div class="chips"><button class="chip" data-act="trustAll" data-id="${esc(id)}" data-v="0" aria-pressed="false">هذه الأمانة</button>
+      <button class="chip" aria-pressed="true">كل الأمانات بالتاريخ</button></div>` : ''}
+    <p class="sub">كل الأمانات، الأحدث أولاً. تحت كل مبلغ باقي أمانته بعده. للقراءة فقط.</p>
+    <ul class="list">${list.map(({ o, v, bal, tr }) => {
+      const title = o.type === 'trust_in' ? 'استلام (أول مرة)' : o.type === 'trust_add' ? 'استلام لها' : 'دفع منها';
+      const c = tr.op.currency;
+      return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}</div>
+        <div class="sub">${dateTime(o.at).slice(5)} · من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}${o.note && o.type !== 'trust_in' ? ' · ' + esc(o.note) : ''}</div></div>
+        <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} <small>${esc(isoCode(c))}</small></div><div class="sub num">الباقي ${money(bal)} ${esc(isoCode(c))}</div></div></li>`;
+    }).join('') || '<li class="empty">لا توجد أمانات.</li>'}</ul>
+    <button class="btn" data-act="closeSheet">إغلاق</button>`);
+}
 function openTrust(id) {
   const t = T(), r = compute(t);
   const tr = r.trusts[id];
   if (!tr) return toast('الأمانة غير موجودة');
+  if (localStorage.getItem('trustAll') === '1') return openTrustAll(id);
   const c = tr.op.currency;
   const rows = [tr.op, ...t.ops.filter((o) => o.trustId === id)].sort((a, b) => a.at - b.at);
   let bal = 0;
@@ -493,6 +521,8 @@ function openTrust(id) {
       <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))}</div><div class="sub num">${money(bal)}</div></div></li>`;
   }).reverse().join('');
   showPanel(`<h2>أمانة من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}</h2>
+    <div class="chips"><button class="chip" aria-pressed="true">هذه الأمانة</button>
+      <button class="chip" data-act="trustAll" data-id="${esc(id)}" data-v="1" aria-pressed="false">كل الأمانات بالتاريخ</button></div>
     <div class="mc-sum">الباقي: ${money(tr.remaining)} ${cur(c)}</div>
     <p class="sub">استُلم ${money(tr.amount + tr.added)} · سُلّم ${money(tr.delivered)}${tr.op.note ? ' · ' + esc(tr.op.note) : ''}</p>
     <div class="actions">
@@ -1967,6 +1997,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
   if (b.dataset.act === 'stU') { openStatement(mid, !S.stU); return; }
+  if (b.dataset.act === 'trustAll') { if (b.dataset.v === 'all') return openTrustAll(''); localStorage.setItem('trustAll', b.dataset.v); if (b.dataset.v === '1') openTrustAll(mid); else { localStorage.setItem('trustAll', '0'); openTrust(mid); } return; }
   if (b.dataset.act === 'cashAll') { localStorage.setItem('cashAll', b.dataset.v); openCashStmt(b.dataset.c); return; }
   if (b.dataset.act === 'origByDate') { localStorage.setItem('stByDate', b.dataset.v); openOrig(mid); return; }
   if (b.dataset.act === 'stByDate') { localStorage.setItem('stByDate', b.dataset.v); openStatement(mid, false); return; }
