@@ -310,3 +310,6 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .srow .gt b { font-size: 13px; font-weight: 700; color: var(--ink, inherit); }
 .st .src { font-size: 12px; color: var(--muted, #888); opacity: .8; margin-top: 2px; }
 .subhead { font-size: 13px; color: var(--muted, #777); margin: 10px 2px 4px; }
+.cardview { overflow: auto; border-radius: 12px; border: 1px solid var(--line); max-height: 70vh; }
+.cardview img { display: block; width: 100%; cursor: zoom-in; }
+.cardview img.big { width: 220%; max-width: none; cursor: zoom-out; }

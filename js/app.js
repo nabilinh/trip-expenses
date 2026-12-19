@@ -766,6 +766,27 @@ async function makePdf(cv) {
   add(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
   return new Blob(parts, { type: 'application/pdf' });
 }
+// حفظ الملف في الهاتف بلا مشاركة (يُفتح من «التنزيلات» بقارئ PDF)
+function downloadBlob(name, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+async function savePdf(id, c) {
+  toast('يُجهَّز ملف PDF…');
+  const blob = await makePdf(drawCard(cardSpec(id, c), 2));
+  downloadBlob(`حساب-${nameOf(id)}-${today()}.pdf`, blob);
+  toast('حُفظ في «التنزيلات»');
+}
+// عرض الكشف داخل البرنامج بلا إرسال؛ الضغط على الصورة يكبّرها
+function viewCard(id, c) {
+  const cv = drawCard(cardSpec(id, c), 2);
+  showPanel(`<h2>عرض الكشف</h2><p class="hint">اضغط الصورة لتكبيرها أو تصغيرها.</p>
+    <div class="cardview"><img data-act="zoomCard" src="${cv.toDataURL('image/png')}" alt="الكشف"></div>
+    <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="${esc(c)}">رجوع</button>
+    <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="${esc(c)}">⬇️ حفظ PDF</button></div>`);
+}
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
@@ -874,8 +895,10 @@ function openOrig(id) {
         <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(e.what)}</div></div>
         <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)}</div><div class="sub num">${money(e.bal)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
     <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
-    <div class="actions"><button class="btn primary" data-act="sharePdf" data-id="${esc(id)}" data-c="__orig">📄 مشاركة PDF</button>
-    <button class="btn" data-act="shareImg" data-id="${esc(id)}" data-c="__orig">🖼️ صورة</button></div>
+    <div class="actions three"><button class="btn primary" data-act="viewCard" data-id="${esc(id)}" data-c="__orig">👁️ عرض</button>
+    <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="__orig">⬇️ حفظ PDF</button>
+    <button class="btn" data-act="sharePdf" data-id="${esc(id)}" data-c="__orig">📤 مشاركة PDF</button></div>
+    <button class="btn sm dlink" data-act="shareImg" data-id="${esc(id)}" data-c="__orig">🖼️ مشاركة صورة</button>
     <div class="bar"><button class="btn" data-act="origCopy" data-id="${esc(id)}">نسخ نصاً</button>
     <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
 }
@@ -907,8 +930,10 @@ function openSimple(id, c) {
     ${rateLine ? `<p class="hint">${esc(rateLine)}</p>` : ''}
     ${miss.length ? `<p class="mc-miss">لم يدخل (بلا سعر): ${esc(miss.map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '))}</p>` : ''}
     <p class="hint">اضغط أي سطر لترى العمليات التي أتت به.</p>
-    <div class="actions"><button class="btn primary" data-act="sharePdf" data-id="${esc(id)}" data-c="${esc(c)}">📄 مشاركة PDF</button>
-    <button class="btn" data-act="shareImg" data-id="${esc(id)}" data-c="${esc(c)}">🖼️ صورة</button></div>
+    <div class="actions three"><button class="btn primary" data-act="viewCard" data-id="${esc(id)}" data-c="${esc(c)}">👁️ عرض</button>
+    <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="${esc(c)}">⬇️ حفظ PDF</button>
+    <button class="btn" data-act="sharePdf" data-id="${esc(id)}" data-c="${esc(c)}">📤 مشاركة PDF</button></div>
+    <button class="btn sm dlink" data-act="shareImg" data-id="${esc(id)}" data-c="${esc(c)}">🖼️ مشاركة صورة</button>
     ${movesHtml(id, c)}
     <div class="bar"><button class="btn" data-act="simpleCopy" data-id="${esc(id)}" data-c="${esc(c)}">نسخ نصاً</button>
     <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
@@ -1861,6 +1886,9 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'simpleItems') openSimpleItems(mid, b.dataset.c, b.dataset.f);
   if (b.dataset.act === 'shareImg') shareImage(mid, b.dataset.c);
   if (b.dataset.act === 'sharePdf') sharePdf(mid, b.dataset.c);
+  if (b.dataset.act === 'savePdf') savePdf(mid, b.dataset.c);
+  if (b.dataset.act === 'viewCard') viewCard(mid, b.dataset.c);
+  if (b.dataset.act === 'zoomCard') b.classList.toggle('big');
   if (b.dataset.act === 'origItems') openOrigItems(mid, b.dataset.c, b.dataset.f);
   if (b.dataset.act === 'origCopy') copyText(origText(mid)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'simpleCopy') copyText(simpleText(mid, b.dataset.c)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
