@@ -735,9 +735,30 @@ function drawCard(spec, k = 1) {
   const col = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
   const C = { brand: col('--brand', '#1f5f4f'), pos: col('--pos', '#1e7a46'), neg: col('--neg', '#b3261e'), ink: '#1b1b1b', muted: '#6b6b6b', line: '#e3e3e3', bg: '#f6f7f6' };
   const FF = getComputedStyle(document.body).fontFamily || 'sans-serif';
-  // ارتفاع تقريبي
+  // تقسيم النص الطويل على أسطر بدل ضغطه (لا يُقص شيء)
+  const mx = document.createElement('canvas').getContext('2d');
+  const wrap = (s, size, weight, mw) => {
+    mx.font = `${weight} ${size}px ${FF}`;
+    const out = []; let line = '';
+    for (const w of String(s || '').split(' ')) {
+      const t = line ? line + ' ' + w : w;
+      if (line && mx.measureText(t).width > mw) { out.push(line); line = w; } else line = t;
+    }
+    if (line) out.push(line);
+    return out;
+  };
+  for (const s of spec.sections) for (const r of s.rows) {
+    mx.font = `800 42px ${FF}`;
+    const vw = mx.measureText(r.value || '').width + 40;
+    mx.font = `600 28px ${FF}`;
+    const bw = r.bal ? mx.measureText(r.bal).width + 40 : 0;
+    r._L = wrap(r.label, 38, 600, W - 2 * P - 16 - vw);
+    r._S = r.sub ? wrap(r.sub, 26, 400, W - 2 * P - 16 - Math.max(bw, 16)) : [];
+    r._h = Math.max(r.sub || r.bal ? 120 : 92, 30 + r._L.length * 48 + r._S.length * 36 + 14);
+  }
+  // الارتفاع
   let H = 250 + 40;
-  for (const s of spec.sections) { if (s.head) H += 90; for (const r of s.rows) H += r.sub || r.bal ? 120 : 92; H += 24; }
+  for (const s of spec.sections) { if (s.head) H += 90; for (const r of s.rows) H += r._h; H += 24; }
   H += 150 + spec.notes.length * 52 + 70;
   const cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
   const x = cv.getContext('2d');
@@ -756,13 +777,13 @@ function drawCard(spec, k = 1) {
   for (const s of spec.sections) {
     breaks.push(y - 10);
     if (s.head) { txt(s.head, W - P, y + 40, 34, C.ink, 800, 'right', 'rtl', W - 2 * P - 220); if (s.headVal) txt(s.headVal, P, y + 40, s.headColor ? 38 : 28, C[s.headColor] || C.muted, 800, 'left', 'rtl'); y += 70; }
-    const h = s.rows.reduce((a, r) => a + (r.sub || r.bal ? 120 : 92), 0);
+    const h = s.rows.reduce((a, r) => a + r._h, 0);
     x.fillStyle = '#fff'; x.beginPath(); x.roundRect(P - 16, y, W - 2 * P + 32, h, 24); x.fill();
     s.rows.forEach((r, i) => {
-      const rh = r.sub || r.bal ? 120 : 92;
+      const rh = r._h;
       if (i) { x.fillStyle = C.line; x.fillRect(P, y, W - 2 * P, 2); }
-      txt(r.label, W - P - 8, y + 58, 38, C.ink, 600);
-      if (r.sub) txt(r.sub, W - P - 8, y + 100, 26, C.muted, 400, 'right', 'rtl', W - 2 * P - (r.bal ? 220 : 16));
+      r._L.forEach((t, j) => txt(t, W - P - 8, y + 58 + j * 48, 38, C.ink, 600));
+      r._S.forEach((t, j) => txt(t, W - P - 8, y + 58 + (r._L.length - 1) * 48 + 42 + j * 36, 26, C.muted));
       if (r.bal) txt(r.bal, P + 8, y + 100, 28, C.muted, 600, 'left', 'ltr');
       txt(r.value, P + 8, y + 60, 42, C[r.color] || C.ink, 800, 'left', 'ltr');
       y += rh;
