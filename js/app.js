@@ -2124,6 +2124,19 @@ function statementText(id) {
     return L.join('\n');
   }
   if (sm.rest.length) L.push(`لم تُحسب في الخلاصة: ${sm.rest.join('، ')}`);
+  if (byDate()) {
+    const all = [];
+    L.push('');
+    for (const c in st) {
+      let bal = 0;
+      st[c].forEach((r, i) => { bal += r.credit - r.debit; all.push({ r, c, bal, i }); });
+      L.push(`الرصيد ${code(c)}: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'}`);
+    }
+    all.sort((a, b) => b.r.at - a.r.at || b.i - a.i);
+    L.push('', '*كل العمليات بالتاريخ (الأحدث أولاً)*');
+    for (const { r, c, bal } of all) L.push(`• ${dateTime(r.at).slice(5)} ${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)} ← الرصيد ${(bal < 0 ? '−' : '') + money(Math.abs(bal))} ${code(c)}`);
+    return L.join('\n');
+  }
   for (const c in st) {
     let bal = 0;
     L.push('', `*${code(c)}*`);
