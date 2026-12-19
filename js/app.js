@@ -1922,6 +1922,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
   if (b.dataset.act === 'stU') { openStatement(mid, !S.stU); return; }
+  if (b.dataset.act === 'stByDate') { localStorage.setItem('stByDate', b.dataset.v); openStatement(mid, false); return; }
   if (b.dataset.act === 'mCopy') copyText(statementText(mid)).then((ok) => toast(ok ? 'نُسخت الحركة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'mEdit') { closeSheet(); S.tab = 'people'; S.edit = 'm:' + mid; S.confirm = null; render(); $('#editName')?.focus(); }
 });
@@ -2047,11 +2048,22 @@ function openStatement(id, unified = S.stU) {
     body = `<div class="st-head"><span>كل الحركة ب${curName(acct)}</span><b class="${bal > 0 ? 'pos' : bal < 0 ? 'neg' : ''}">${balWord(bal)} ${bal ? money(Math.abs(bal)) : ''}</b></div>
       ${u.missing.length ? `<div class="mc-miss">لم تُرحَّل (بلا سعر): ${esc(u.missing.join('، '))}</div>` : ''}
       <ul class="list">${html || '<li class="empty">لا توجد حركة بعد.</li>'}</ul>`;
+  } else if (localStorage.getItem('stByDate') === '1' && curs.length) {
+    // كل العملات معاً بالتاريخ، الأحدث أولاً؛ كل مبلغ بعملته ورصيد تلك العملة بعده
+    const all = [];
+    for (const c of curs) { let bal = 0; st[c].forEach((r, i) => { bal += r.credit - r.debit; all.push({ r, c, bal, i }); }); }
+    all.sort((a, b) => b.r.at - a.r.at || b.i - a.i);
+    body = `<div class="st-head"><span>كل العملات بالتاريخ — الأحدث أولاً</span></div>
+      <ul class="list">${all.map(({ r, c, bal }) => `<li class="st"${r.opId ? ` data-act="opOpen" data-id="${esc(r.opId)}"` : ''}><div class="grow">
+          <div class="st-title">${esc(r.title)}</div>
+          <div class="sub">${dateTime(r.at).slice(5)}${r.sub ? ' · ' + esc(r.sub) : ''}</div></div>
+        <div class="st-amt"><div class="num ${r.debit ? 'neg' : 'pos'}">${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} <small>${esc(isoCode(c))}</small></div>
+          <div class="sub num">الرصيد ${sign(bal)} ${esc(isoCode(c))}</div></div></li>`).join('')}</ul>`;
   } else body = curs.length ? curs.map((c) => {
     let bal = 0;
     const rows = st[c].map((r) => {
       bal += r.credit - r.debit;
-      return `<li class="st"><div class="grow">
+      return `<li class="st"${r.opId ? ` data-act="opOpen" data-id="${esc(r.opId)}"` : ''}><div class="grow">
           <div class="st-title">${esc(r.title)}</div>
           <div class="sub">${dateTime(r.at).slice(5)}${r.sub ? ' · ' + esc(r.sub) : ''}</div></div>
         <div class="st-amt"><div class="num ${r.debit ? 'neg' : 'pos'}">${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}</div>
@@ -2065,7 +2077,9 @@ function openStatement(id, unified = S.stU) {
     <button type="button" class="mc-sum tap ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}" data-act="stU" data-id="${esc(id)}">${sm.text} <span class="sub">${S.stU ? '▲' : '▼'}</span></button>
     ${sm.rest.length && !S.stU ? `<div class="mc-miss">لم تُحسب في الخلاصة: ${esc(sm.rest.join('، '))}</div>` : ''}
     <button class="btn wide" data-act="simple" data-id="${esc(id)}">📄 كشف مبسّط</button>
-    <p class="hint">${S.stU ? 'حركة واحدة بالدينار: العملات الأخرى مرحّلة في أعلاها (آخر الحركة) بسعرها. اضغط الخلاصة لعرض كل عملة وحدها.' : 'لكل عملة حركتها، الأحدث أولاً. «+» له، «−» عليه. اضغط الخلاصة لعرض الحركة كلها بالدينار.'}</p>${body}
+    ${S.stU ? '' : `<div class="chips"><button class="chip" data-act="stByDate" data-id="${esc(id)}" data-v="0" aria-pressed="${localStorage.getItem('stByDate') !== '1'}">حسب العملة</button>
+      <button class="chip" data-act="stByDate" data-id="${esc(id)}" data-v="1" aria-pressed="${localStorage.getItem('stByDate') === '1'}">بالتاريخ (كل العملات)</button></div>`}
+    <p class="hint">${S.stU ? 'حركة واحدة بالدينار: العملات الأخرى مرحّلة في أعلاها (آخر الحركة) بسعرها. اضغط الخلاصة لعرض كل عملة وحدها.' : (localStorage.getItem('stByDate') === '1' ? 'كل العمليات بكل العملات، الأحدث أولاً، وكل مبلغ بعملته ورصيد تلك العملة بعده. «+» له، «−» عليه.' : 'لكل عملة حركتها، الأحدث أولاً. «+» له، «−» عليه. اضغط الخلاصة لعرض الحركة كلها بالدينار.')}</p>${body}
     <div class="bar"><button class="btn primary" data-act="mCopy" data-id="${esc(id)}">نسخ الحركة (واتساب)</button>
     <button class="btn" data-act="mMenu" data-id="${esc(id)}">رجوع</button></div>`);
 }
