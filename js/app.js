@@ -671,7 +671,7 @@ function cardSpec(id, c) {
   spec.notes.push('«+» لك · «−» عليك');
   return spec;
 }
-function drawCard(spec) {
+function drawCard(spec, k = 1) {
   const W = 1080, P = 56, cs = getComputedStyle(document.documentElement);
   const col = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
   const C = { brand: col('--brand', '#1f5f4f'), pos: col('--pos', '#1e7a46'), neg: col('--neg', '#b3261e'), ink: '#1b1b1b', muted: '#6b6b6b', line: '#e3e3e3', bg: '#f6f7f6' };
@@ -680,8 +680,10 @@ function drawCard(spec) {
   let H = 250 + 40;
   for (const s of spec.sections) { if (s.head) H += 90; for (const r of s.rows) H += r.sub || r.bal ? 120 : 92; H += 24; }
   H += 150 + spec.notes.length * 52 + 70;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
   const x = cv.getContext('2d');
+  x.scale(k, k);
+  const breaks = [];
   x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
   x.direction = 'rtl';
   const txt = (s, X, Y, size, color, weight = 400, align = 'right', dir = 'rtl', mw) => { x.font = `${weight} ${size}px ${FF}`; x.fillStyle = color; x.textAlign = align; x.direction = dir; mw ? x.fillText(s, X, Y, mw) : x.fillText(s, X, Y); };
@@ -691,7 +693,9 @@ function drawCard(spec) {
   txt(spec.sub, W - P, 160, 30, 'rgba(255,255,255,.85)');
   if (spec.badge) { x.font = `700 30px ${FF}`; const bw = x.measureText(spec.badge).width + 48; x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.roundRect(P, 70, bw, 56, 28); x.fill(); txt(spec.badge, P + bw / 2, 108, 30, '#fff', 700, 'center'); }
   let y = 260;
+  breaks.push(240);
   for (const s of spec.sections) {
+    breaks.push(y - 10);
     if (s.head) { txt(s.head, W - P, y + 40, 34, C.ink, 800, 'right', 'rtl', W - 2 * P - 220); if (s.headVal) txt(s.headVal, P, y + 40, s.headColor ? 38 : 28, C[s.headColor] || C.muted, 800, 'left', 'rtl'); y += 70; }
     const h = s.rows.reduce((a, r) => a + (r.sub || r.bal ? 120 : 92), 0);
     x.fillStyle = '#fff'; x.beginPath(); x.roundRect(P - 16, y, W - 2 * P + 32, h, 24); x.fill();
@@ -703,6 +707,7 @@ function drawCard(spec) {
       if (r.bal) txt(r.bal, P + 8, y + 100, 28, C.muted, 600, 'left', 'ltr');
       txt(r.value, P + 8, y + 60, 42, C[r.color] || C.ink, 800, 'left', 'ltr');
       y += rh;
+      breaks.push(y);
     });
     y += 30;
   }
@@ -713,13 +718,59 @@ function drawCard(spec) {
     txt(spec.total.value, P + 8, y + 76, 48, tc, 800, 'left', 'rtl');
     y += 150;
   }
+  breaks.push(y);
   for (const n of spec.notes) { txt(n, W - P, y + 30, 26, C.muted); y += 52; }
-  const out = document.createElement('canvas'); out.width = W; out.height = Math.min(H, y + 40);
+  const hh = Math.min(H, y + 40);
+  const out = document.createElement('canvas'); out.width = W * k; out.height = hh * k;
   out.getContext('2d').drawImage(cv, 0, 0);
+  out.breaks = breaks; out.k = k; out.u = hh; // u: الارتفاع بوحدات الرسم
   return out;
 }
+// PDF بصفحات A4: كل صفحة صورة JPEG عالية الدقة من الكشف، تُقطع عند حدود السطور
+async function makePdf(cv) {
+  const PW = 595.28, PH = 841.89, W = 1080, k = cv.k;
+  const pageU = Math.floor((PH * W) / PW) - 20; // ارتفاع الصفحة بوحدات الرسم
+  const cuts = [];
+  for (let y0 = 0; y0 < cv.u;) {
+    let y1 = Math.min(cv.u, y0 + pageU);
+    if (y1 < cv.u) { const b = cv.breaks.filter((b) => b > y0 + 200 && b <= y1); if (b.length) y1 = b[b.length - 1]; }
+    cuts.push([y0, y1]); y0 = y1;
+  }
+  const enc = new TextEncoder();
+  const parts = []; const offs = []; let len = 0;
+  const add = (d) => { const u = typeof d === 'string' ? enc.encode(d) : d; parts.push(u); len += u.length; };
+  const obj = (n, body) => { offs[n] = len; add(`${n} 0 obj\n`); body(); add('\nendobj\n'); };
+  add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  const n = cuts.length; // كائنات: 1 كتالوج، 2 الصفحات، ثم لكل صفحة: صفحة، صورة، محتوى
+  const kids = cuts.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
+  obj(1, () => add('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => add(`<< /Type /Pages /Kids [${kids}] /Count ${n} >>`));
+  for (let i = 0; i < n; i++) {
+    const [y0, y1] = cuts[i];
+    const pc = document.createElement('canvas'); pc.width = W * k; pc.height = Math.round((y1 - y0) * k);
+    const g = pc.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, pc.width, pc.height); g.drawImage(cv, 0, -y0 * k);
+    const jpg = new Uint8Array(await (await new Promise((res) => pc.toBlob(res, 'image/jpeg', 0.92))).arrayBuffer());
+    const hpt = ((y1 - y0) * PW) / W;
+    const p = 3 + i * 3;
+    obj(p, () => add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im${i} ${p + 1} 0 R >> >> /Contents ${p + 2} 0 R >>`));
+    obj(p + 1, () => { add(`<< /Type /XObject /Subtype /Image /Width ${pc.width} /Height ${pc.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); add(jpg); add('\nendstream'); });
+    const cs = `q ${PW} 0 0 ${hpt.toFixed(2)} 0 ${(PH - hpt).toFixed(2)} cm /Im${i} Do Q`;
+    obj(p + 2, () => add(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+  }
+  const total = 3 + n * 3;
+  const xref = len;
+  add(`xref\n0 ${total}\n0000000000 65535 f \n`);
+  for (let i = 1; i < total; i++) add(`${String(offs[i]).padStart(10, '0')} 00000 n \n`);
+  add(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+async function sharePdf(id, c) {
+  toast('يُجهَّز ملف PDF…');
+  const blob = await makePdf(drawCard(cardSpec(id, c), 2));
+  await saveFile(`حساب-${nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
+}
 async function shareImage(id, c) {
-  const cv = drawCard(cardSpec(id, c));
+  const cv = drawCard(cardSpec(id, c), 2);
   const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
   await saveFile(`حساب-${nameOf(id)}-${today()}.png`, blob, 'image/png');
 }
@@ -802,7 +853,8 @@ function openOrig(id) {
     ${blocks.map((x) => `<div class="st-head"><span>ب${esc(curName(x.c))} ${cur(x.c)}</span><b class="${x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : ''}">${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}</b></div>
       <ul class="list">${origRows(x).map(([k, v, f]) => `<li class="st" data-act="origItems" data-id="${esc(id)}" data-c="${esc(x.c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div></div><div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${sgn(v)}</div></div></li>`).join('')}</ul>`).join('') || '<div class="empty">لا توجد حركة.</div>'}
     <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
-    <button class="btn wide primary" data-act="shareImg" data-id="${esc(id)}" data-c="__orig">🖼️ مشاركة صورة (واتساب)</button>
+    <div class="actions"><button class="btn primary" data-act="sharePdf" data-id="${esc(id)}" data-c="__orig">📄 مشاركة PDF</button>
+    <button class="btn" data-act="shareImg" data-id="${esc(id)}" data-c="__orig">🖼️ صورة</button></div>
     <div class="bar"><button class="btn" data-act="origCopy" data-id="${esc(id)}">نسخ نصاً</button>
     <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
 }
@@ -832,7 +884,8 @@ function openSimple(id, c) {
     ${rateLine ? `<p class="hint">${esc(rateLine)}</p>` : ''}
     ${miss.length ? `<p class="mc-miss">لم يدخل (بلا سعر): ${esc(miss.map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '))}</p>` : ''}
     <p class="hint">اضغط أي سطر لترى العمليات التي أتت به.</p>
-    <button class="btn wide primary" data-act="shareImg" data-id="${esc(id)}" data-c="${esc(c)}">🖼️ مشاركة صورة (واتساب)</button>
+    <div class="actions"><button class="btn primary" data-act="sharePdf" data-id="${esc(id)}" data-c="${esc(c)}">📄 مشاركة PDF</button>
+    <button class="btn" data-act="shareImg" data-id="${esc(id)}" data-c="${esc(c)}">🖼️ صورة</button></div>
     ${movesHtml(id, c)}
     <div class="bar"><button class="btn" data-act="simpleCopy" data-id="${esc(id)}" data-c="${esc(c)}">نسخ نصاً</button>
     <button class="btn" data-act="mStmt" data-id="${esc(id)}">الحركة المفصّلة</button></div>`);
@@ -1784,6 +1837,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'simple') openSimple(mid, b.dataset.c);
   if (b.dataset.act === 'simpleItems') openSimpleItems(mid, b.dataset.c, b.dataset.f);
   if (b.dataset.act === 'shareImg') shareImage(mid, b.dataset.c);
+  if (b.dataset.act === 'sharePdf') sharePdf(mid, b.dataset.c);
   if (b.dataset.act === 'origItems') openOrigItems(mid, b.dataset.c, b.dataset.f);
   if (b.dataset.act === 'origCopy') copyText(origText(mid)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'simpleCopy') copyText(simpleText(mid, b.dataset.c)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
