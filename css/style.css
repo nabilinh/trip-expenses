@@ -313,3 +313,4 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .cardview { overflow: auto; border-radius: 12px; border: 1px solid var(--line); max-height: 70vh; }
 .cardview img { display: block; width: 100%; cursor: zoom-in; }
 .cardview img.big { width: 220%; max-width: none; cursor: zoom-out; }
+.mc-sum.cashall { display: flex; flex-wrap: wrap; gap: 6px 14px; }

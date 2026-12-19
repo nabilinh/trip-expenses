@@ -425,10 +425,32 @@ function cashMoves(c) {
   return out;
 }
 function openCashStmt(c) {
+  const all = localStorage.getItem('cashAll') === '1';
+  const chips = `<div class="chips"><button class="chip" data-act="cashAll" data-c="${esc(c)}" data-v="0" aria-pressed="${!all}">${cur(c)} وحدها</button>
+    <button class="chip" data-act="cashAll" data-c="${esc(c)}" data-v="1" aria-pressed="${all}">بالتاريخ (كل العملات)</button></div>`;
+  if (all) {
+    // كل عملات الخزنة معاً بالتاريخ، الأحدث أولاً؛ كل مبلغ بعملته ورصيد تلك العملة بعده
+    const t = T(), list = [], lastBy = {};
+    for (const cc of t.currencies) cashMoves(cc).forEach((x, i) => { list.push({ ...x, c: cc, i }); lastBy[cc] = x.bal; });
+    list.sort((a, b) => b.op.at - a.op.at || b.i - a.i);
+    showPanel(`<h2>حركة الخزنة — كل العملات</h2>${chips}
+      <div class="mc-sum cashall">${Object.entries(lastBy).map(([cc, v]) => `<bdi>${cur(cc)} ${money(v)}</bdi>`).join('') || '—'}</div>
+      <p class="sub">كل العمليات بكل العملات، الأحدث أولاً، وكل مبلغ بعملته ورصيد تلك العملة بعده. للقراءة فقط.</p>
+      <ul class="list">${list.map((x) => x.count != null
+        ? `<li class="st carry" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">جرد ${esc(isoCode(x.c))}: عددتُ ${money(x.count)}</div>
+            <div class="sub">${dateTime(x.op.at).slice(5)} · ${x.diff ? (x.diff > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(x.diff)) : 'مطابق ✓'}</div></div>
+            <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${money(x.bal)} <small>${esc(isoCode(x.c))}</small></div></div></li>`
+        : `<li class="st" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">${esc(x.title)}</div>
+            <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
+            <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} <small>${esc(isoCode(x.c))}</small></div>
+            <div class="sub num">${money(x.bal)} ${esc(isoCode(x.c))}</div></div></li>`).join('') || '<li class="empty">لا توجد حركة.</li>'}</ul>
+      <button class="btn" data-act="closeSheet">إغلاق</button>`);
+    return;
+  }
   const rows = cashMoves(c);
   const ins = rows.reduce((s, x) => s + (x.v > 0 ? x.v : 0), 0), outs = rows.reduce((s, x) => s + (x.v < 0 ? -x.v : 0), 0);
   const last = rows.length ? rows[rows.length - 1].bal : 0;
-  showPanel(`<h2>حركة الخزنة ${cur(c)}</h2>
+  showPanel(`<h2>حركة الخزنة ${cur(c)}</h2>${chips}
     <div class="mc-sum">الرصيد الآن: ${money(last)}</div>
     <p class="sub">دخل ${money(ins)} · خرج ${money(outs)} · الأحدث أولاً. للقراءة فقط.</p>
     <ul class="list">${[...rows].reverse().map((x) => x.count != null
@@ -1945,6 +1967,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
   if (b.dataset.act === 'mNew') openSheet(b.dataset.type, null, { member: mid });
   if (b.dataset.act === 'stU') { openStatement(mid, !S.stU); return; }
+  if (b.dataset.act === 'cashAll') { localStorage.setItem('cashAll', b.dataset.v); openCashStmt(b.dataset.c); return; }
   if (b.dataset.act === 'origByDate') { localStorage.setItem('stByDate', b.dataset.v); openOrig(mid); return; }
   if (b.dataset.act === 'stByDate') { localStorage.setItem('stByDate', b.dataset.v); openStatement(mid, false); return; }
   if (b.dataset.act === 'mCopy') copyText(statementText(mid)).then((ok) => toast(ok ? 'نُسخت الحركة' : 'تعذّر النسخ'));
