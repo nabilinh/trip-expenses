@@ -740,7 +740,8 @@ function drawCard(spec, k = 1) {
   const wrap = (s, size, weight, mw) => {
     mx.font = `${weight} ${size}px ${FF}`;
     const out = []; let line = '';
-    for (const w of String(s || '').split(' ')) {
+    // «1,600 SAR» لا ينقسم بين سطرين
+    for (const w of String(s || '').replace(/[−+-]?\d[\d,.]*\s+[A-Z]{3}\b/g, (m) => m.replace(/\s+/g, '\u00A0')).split(' ')) {
       const t = line ? line + ' ' + w : w;
       if (line && mx.measureText(t).width > mw) { out.push(line); line = w; } else line = t;
     }
@@ -766,7 +767,9 @@ function drawCard(spec, k = 1) {
   const breaks = [];
   x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
   x.direction = 'rtl';
-  const txt = (s, X, Y, size, color, weight = 400, align = 'right', dir = 'rtl', mw) => { x.font = `${weight} ${size}px ${FF}`; x.fillStyle = color; x.textAlign = align; x.direction = dir; mw ? x.fillText(s, X, Y, mw) : x.fillText(s, X, Y); };
+  // كل «مبلغ + رمز عملة» يُعزل باتجاه يسار←يمين حتى لا ينقلب ترتيبه داخل السطر العربي
+  const iso = (s) => String(s).replace(/[\u2066-\u2069]/g, '').replace(/[−+-]?\d[\d,.]*\s+[A-Z]{3}\b|\b[A-Z]{3}\s+[−+-]?\d[\d,.]*/g, (m) => '\u2066' + m + '\u2069');
+  const txt = (s, X, Y, size, color, weight = 400, align = 'right', dir = 'rtl', mw) => { if (dir === 'rtl') s = iso(s); x.font = `${weight} ${size}px ${FF}`; x.fillStyle = color; x.textAlign = align; x.direction = dir; mw ? x.fillText(s, X, Y, mw) : x.fillText(s, X, Y); };
   // الرأس
   x.fillStyle = C.brand; x.fillRect(0, 0, W, 220);
   txt(spec.title, W - P, 98, 58, '#fff', 800);
