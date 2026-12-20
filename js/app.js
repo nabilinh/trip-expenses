@@ -560,14 +560,14 @@ function openOp(id, step = 0) {
   const op = t.ops.find((o) => o.id === id);
   if (!op) return toast('العملية غير موجودة');
   const l = opLine(op, r);
-  const canEdit = op.type !== 'count' && op.type !== 'settle';
+  const canEdit = op.type !== 'count' && op.type !== 'settle' && !op.gain;
   showPanel(`<h2>${esc(TYPES[op.type] || '')}</h2>
     <div class="mc-sum">${esc(l.title)}</div>
     <p class="sub">${dateTime(op.at)}${l.sub ? ' · ' + esc(stripTags(l.sub)) : ''}</p>
     ${l.amt ? `<p class="num ${l.cls || ''}" style="font-size:20px;font-weight:700">${l.amt}</p>` : ''}
     ${step ? delConfirm(op, step === 2, 'opDel2', 'opDelDo', 'opBack') : `<div class="actions">
       ${canEdit ? `<button class="btn primary" data-act="opEdit" data-id="${esc(id)}">تعديل</button>` : ''}
-      ${op.type === 'expense' ? `<button class="btn" data-act="repeat" data-id="${esc(id)}">تكرار</button>` : ''}
+      ${op.type === 'expense' && !op.gain ? `<button class="btn" data-act="repeat" data-id="${esc(id)}">تكرار</button>` : ''}
       ${op.type === 'trust_in' ? `<button class="btn" data-act="trustOpen" data-id="${esc(id)}">فتح الأمانة</button>` : ''}
       ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn primary" data-act="countFix" data-id="${esc(id)}">سجّل الفرق مصروفاً</button>` : ''}
       ${op.type === 'count' && toC(op.counted) > toC(op.expected) ? `<button class="btn primary" data-act="countPlus" data-id="${esc(id)}">سجّل الزيادة استلاماً</button>` : ''}
@@ -1324,7 +1324,7 @@ function opLine(op, r) {
       return { title: `تسوية مع ${nameOf(op.payer)}`, sub: [Object.entries(op.parts || {}).map(([id, x]) => `${nameOf(id)} ${money(toC(x))}`).join('، '), op.note].filter(Boolean).join(' · '),
         amt: `${money(v)} ${cur(op.currency)}`, cls: 'muted' };
     }
-    case 'expense': return { title: op.desc || op.cat || 'مصروف', sub: `${op.cat && op.desc ? op.cat + ' · ' : ''}على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}${op.fromAdv ? ` · من عُهدة ${nameOf(op.fromAdv)}` : ''}`, amt: `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'neg' };
+    case 'expense': return { title: op.desc || op.cat || 'مصروف', sub: `${op.cat && op.desc ? op.cat + ' · ' : ''}على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}${op.fromAdv ? ` · من عُهدة ${nameOf(op.fromAdv)}` : ''}`, amt: toC(op.amount) < 0 ? `+${money(-toC(op.amount))} ${cur(op.currency)}` : `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: toC(op.amount) < 0 ? 'pos' : 'neg' };
     case 'receipt': return { title: `من ${nameOf(op.from)}`, sub: op.note || 'استلام', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'exchange': return {
       title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
@@ -1475,8 +1475,8 @@ function opsListHtml() {
     } else if (isOpen) {
       const tr = r.trusts[op.id];
       extra = `<div class="opacts">
-        ${op.type === 'expense' ? `<button class="btn" data-act="repeatOp" data-id="${esc(op.id)}">تكرار</button>` : ''}
-        ${op.type === 'count' || op.type === 'settle' ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
+        ${op.type === 'expense' && !op.gain ? `<button class="btn" data-act="repeatOp" data-id="${esc(op.id)}">تكرار</button>` : ''}
+        ${op.type === 'count' || op.type === 'settle' || op.gain ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
         ${tr ? `<button class="btn" data-act="trustOpen" data-id="${esc(op.id)}">فتح الأمانة</button>` : ''}
         ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn" data-act="countFix" data-id="${esc(op.id)}">سجّل الفرق مصروفاً</button>` : ''}
         ${op.type === 'count' && toC(op.counted) > toC(op.expected) ? `<button class="btn" data-act="countPlus" data-id="${esc(op.id)}">سجّل الزيادة استلاماً</button>` : ''}
@@ -1654,7 +1654,23 @@ function recentChips() {
   return `<div class="field">تكرار<div class="chips scroll">${list.map((o) => `<button type="button" class="chip" data-act="repeat" data-id="${esc(o.id)}">↻ ${esc(o.desc || o.cat || 'مصروف')} ${money(toC(o.amount))} ${cur(o.currency)}</button>`).join('')}</div></div>`;
 }
 
-const countPlus = (o) => { const shop = T().members.find((m) => m.name === 'المحل'); openSheet('receipt', null, { amount: (toC(o.counted) - toC(o.expected)) / 100, currency: o.currency, note: 'فرق جرد (زائد)', member: shop?.id }); };
+// الزائد في الجرد يُسجَّل على «الكل»: مصروف سالب (ربح) يزيد النقد ويُقسم على الجميع لصالحهم
+const countPlus = (o) => {
+  const d = toC(o.counted) - toC(o.expected);
+  showPanel(`<h2>تسجيل الزيادة على الكل</h2>
+    <div class="mc-sum">زائد ${money(d)} ${cur(o.currency)}</div>
+    <p class="hint">يزيد «في يدي» بهذا المبلغ فيطابق ما عددته، ويُقسم على «الكل» بالتساوي لصالحهم (عكس المصروف).</p>
+    <div class="bar"><button class="btn primary" data-act="countPlusDo" data-id="${esc(o.id)}">تسجيل</button>
+    <button class="btn" data-act="closeSheet">إلغاء</button></div>`);
+};
+async function countPlusDo(id) {
+  const t = T(), o = t.ops.find((x) => x.id === id);
+  if (!o) return;
+  const d = toC(o.counted) - toC(o.expected);
+  if (!(d > 0)) return toast('لا زيادة');
+  t.ops.push({ id: uid(), type: 'expense', at: Date.now(), amount: -d / 100, currency: o.currency, desc: 'فرق جرد (زائد)', mode: 'all', ids: sharers(t), gain: true, note: '' });
+  closeSheet(); await save(); toast('سُجّلت الزيادة على الكل');
+}
 function openSheet(type, op = null, extra = {}) {
   const t = T();
   // extra.copy: «تكرار» — النموذج مملوء من op لكنه عملية جديدة
@@ -2043,6 +2059,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'origCopy') copyText(origText(mid)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'simpleCopy') copyText(simpleText(mid, b.dataset.c)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'countFix') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' }); }
+  if (b.dataset.act === 'countPlusDo') { countPlusDo(mid); return; }
   if (b.dataset.act === 'countPlus') { const o = T().ops.find((x) => x.id === mid); if (o) countPlus(o); }
   if (b.dataset.act === 'newTrust') openSheet('trust_in');
   if (b.dataset.act === 'trustAdd') openSheet('trust_add', null, { trustId: mid });

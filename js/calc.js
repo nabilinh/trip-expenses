@@ -11,6 +11,7 @@ export function split(cents, ids, seed = 0) {
   const out = {};
   const n = ids.length;
   if (!n) return out;
+  if (cents < 0) { const pos = split(-cents, ids, seed); for (const id in pos) out[id] = -pos[id]; return out; }
   const units = Math.round(cents / 100);
   const base = Math.trunc(units / n);
   const rest = units - base * n;
@@ -332,7 +333,7 @@ export function statement(trip, id) {
   const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100, `${Math.round(cents / 100).toLocaleString('en-US')} ${code(c)}`] : [c, cents, ''];
   const out = {};
   let opId = null;
-  const add = (c, at, title, sub, debit, credit) => (out[c] ??= []).push({ at, title, sub, debit, credit, opId });
+  const add = (c, at, title, sub, debit, credit) => { if (debit < 0) { credit += -debit; debit = 0; } if (credit < 0) { debit += -credit; credit = 0; } (out[c] ??= []).push({ at, title, sub, debit, credit, opId }); };
   const name = (x) => (trip.members.find((m) => m.id === x) || { name: '؟' }).name;
   const pick = (note, desc, tag) => note
     ? [note, [tag, desc].filter(Boolean).join(' · ')]
