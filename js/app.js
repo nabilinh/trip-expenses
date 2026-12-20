@@ -570,6 +570,7 @@ function openOp(id, step = 0) {
       ${op.type === 'expense' ? `<button class="btn" data-act="repeat" data-id="${esc(id)}">تكرار</button>` : ''}
       ${op.type === 'trust_in' ? `<button class="btn" data-act="trustOpen" data-id="${esc(id)}">فتح الأمانة</button>` : ''}
       ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn primary" data-act="countFix" data-id="${esc(id)}">سجّل الفرق مصروفاً</button>` : ''}
+      ${op.type === 'count' && toC(op.counted) > toC(op.expected) ? `<button class="btn primary" data-act="countPlus" data-id="${esc(id)}">سجّل الزيادة استلاماً</button>` : ''}
       <button class="btn danger-o" data-act="opDel1" data-id="${esc(id)}">حذف</button></div>`}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
@@ -1478,6 +1479,7 @@ function opsListHtml() {
         ${op.type === 'count' || op.type === 'settle' ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
         ${tr ? `<button class="btn" data-act="trustOpen" data-id="${esc(op.id)}">فتح الأمانة</button>` : ''}
         ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn" data-act="countFix" data-id="${esc(op.id)}">سجّل الفرق مصروفاً</button>` : ''}
+        ${op.type === 'count' && toC(op.counted) > toC(op.expected) ? `<button class="btn" data-act="countPlus" data-id="${esc(op.id)}">سجّل الزيادة استلاماً</button>` : ''}
         <button class="btn danger-o" data-act="askDel" data-id="${esc(op.id)}">حذف</button></div>`;
     }
     return `<li class="op ${isOpen ? 'open' : ''}">
@@ -1652,6 +1654,7 @@ function recentChips() {
   return `<div class="field">تكرار<div class="chips scroll">${list.map((o) => `<button type="button" class="chip" data-act="repeat" data-id="${esc(o.id)}">↻ ${esc(o.desc || o.cat || 'مصروف')} ${money(toC(o.amount))} ${cur(o.currency)}</button>`).join('')}</div></div>`;
 }
 
+const countPlus = (o) => { const shop = T().members.find((m) => m.name === 'المحل'); openSheet('receipt', null, { amount: (toC(o.counted) - toC(o.expected)) / 100, currency: o.currency, note: 'فرق جرد (زائد)', member: shop?.id }); };
 function openSheet(type, op = null, extra = {}) {
   const t = T();
   // extra.copy: «تكرار» — النموذج مملوء من op لكنه عملية جديدة
@@ -1689,9 +1692,9 @@ function openSheet(type, op = null, extra = {}) {
           ...people.filter(([id]) => op?.fromAdv === id || Object.values(compute(t).adv[id] || {}).some((v) => v > 0)).map(([id, n]) => ['adv:' + id, 'عُهدة ' + n])],
           (v) => (op?.fromAdv ? 'adv:' + op.fromAdv : op?.paidBy || '') === v)}</div></div>`;
   } else if (type === 'receipt') {
-    body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
-      <div class="field">ممّن<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
-      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
+    body = `${amt('fAmount', op?.amount ?? extra.amount)}${curRow('cur', c0)}
+      <div class="field">ممّن<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : extra.member === id)}</div></div>
+      <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note ?? extra.note)}" maxlength="80"></label>`;
   } else if (type === 'exchange') {
     const to0 = op ? op.toCurrency : (t.last.exchangeTo || t.baseCurrency);
     body = `${amt('fFrom', op?.fromAmount, 'دفعتُ')}${curRow('cur', c0)}
@@ -2040,6 +2043,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'origCopy') copyText(origText(mid)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'simpleCopy') copyText(simpleText(mid, b.dataset.c)).then((ok) => toast(ok ? 'نُسخ الكشف' : 'تعذّر النسخ'));
   if (b.dataset.act === 'countFix') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' }); }
+  if (b.dataset.act === 'countPlus') { const o = T().ops.find((x) => x.id === mid); if (o) countPlus(o); }
   if (b.dataset.act === 'newTrust') openSheet('trust_in');
   if (b.dataset.act === 'trustAdd') openSheet('trust_add', null, { trustId: mid });
   if (b.dataset.act === 'mMenu') openMemberMenu(mid);
@@ -2097,14 +2101,17 @@ function submitCount() {
   t.ops.push(...add);
   closeSheet();
   const short = add.filter((o) => toC(o.counted) !== toC(o.expected));
-  const less = add.filter((o) => toC(o.counted) < toC(o.expected));
+  const less = add.filter((o) => toC(o.counted) !== toC(o.expected));
   save().then(() => {
-    if (!less.length) return toast(short.length ? 'حُفظ الجرد — زائد، راجع حركة الخزنة' : 'حُفظ الجرد — مطابق ✓');
+    if (!less.length) return toast('حُفظ الجرد — مطابق ✓');
     // ناقص: الجرد لا يغيّر الرصيد وحده؛ نعرض تسجيل الفرق مصروفاً فوراً
-    showPanel(`<h2>حُفظ الجرد — يوجد نقص</h2>
-      <p class="hint">الجرد يسجّل ما عددته فقط، والرصيد لا يتغيّر حتى تسجّل الفرق مصروفاً (أو تجد العملية الناقصة وتسجّلها).</p>
-      ${less.map((o) => `<div class="srow"><span>${cur(o.currency)}</span><b class="num neg">ناقص ${money(toC(o.expected) - toC(o.counted))}</b>
-        <button class="btn sm primary" data-act="countFix" data-id="${esc(o.id)}">سجّله مصروفاً</button></div>`).join('')}
+    showPanel(`<h2>حُفظ الجرد — يوجد فرق</h2>
+      <p class="hint">الجرد يسجّل ما عددته فقط، والرصيد لا يتغيّر حتى تسجّل الفرق: الناقص مصروفاً، والزائد استلاماً (أو تجد العملية الخاطئة وتصحّحها).</p>
+      ${less.map((o) => toC(o.counted) < toC(o.expected)
+        ? `<div class="srow"><span>${cur(o.currency)}</span><b class="num neg">ناقص ${money(toC(o.expected) - toC(o.counted))}</b>
+        <button class="btn sm primary" data-act="countFix" data-id="${esc(o.id)}">سجّله مصروفاً</button></div>`
+        : `<div class="srow"><span>${cur(o.currency)}</span><b class="num pos">زائد ${money(toC(o.counted) - toC(o.expected))}</b>
+        <button class="btn sm primary" data-act="countPlus" data-id="${esc(o.id)}">سجّله استلاماً</button></div>`).join('')}
       <button class="btn" data-act="closeSheet">لاحقاً</button>`);
   });
 }
@@ -2502,6 +2509,7 @@ main.addEventListener('click', async (e) => {
       openSheet('expense', null, { amount: (toC(o.expected) - toC(o.counted)) / 100, currency: o.currency, desc: 'فرق جرد', split: 'later' });
       return;
     }
+    case 'countPlus': { const o = t.ops.find((x) => x.id === id); if (o) countPlus(o); return; }
     case 'advReturn': openSheet('adv_return', null, { member: id, currency: b.dataset.c, amount: Number(b.dataset.v) / 100 }); return;
     case 'filter': S.filter = b.dataset.f; break;
     case 'memView': localStorage.setItem('memView', b.dataset.v); break;
