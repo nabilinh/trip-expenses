@@ -1864,12 +1864,12 @@ function renderDeduct() {
     dc = (bal[c] && bal[c].balance > 0) || !pos.length ? c : pos[0][0];
   }
   const oldA = $('#dAmt', sheetEl);
-  const touched = oldA && oldA.dataset.touched;
+  const touched = oldA && oldA.dataset.touched && oldA.dataset.cur === dc; // مبلغ كُتب بعملة أخرى لا ينتقل إلى العملة الجديدة
   const amount = parseAmount($('#fAmount', sheetEl).value);
   const aVal = touched ? oldA.value : (op && op.dCur === dc && op.to === mid ? op.dAmount : suggestDeduct(amount, c, dc));
   const balTxt = Object.entries(bal).filter(([, x]) => x.balance).map(([k, x]) => `${x.balance > 0 ? 'له' : 'عليه'} ${money(Math.abs(x.balance))} ${code(k)}`).join('، ') || 'صفر';
   box.innerHTML = `<div class="field">يُخصم من رصيده بـ<div class="chips wrap" role="radiogroup">${chips('dcur', T().currencies.map((x) => [x, code(x)]), (x) => x === dc)}</div>
-    ${dc !== c ? `<label class="crow"><span>المبلغ بـ ${esc(code(dc))}</span><input id="dAmt" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(aVal ?? '')}" ${touched ? 'data-touched="1"' : ''}></label>` : ''}
+    ${dc !== c ? `<label class="crow"><span>المبلغ بـ ${esc(code(dc))}</span><input id="dAmt" data-cur="${esc(dc)}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(aVal ?? '')}" ${touched ? 'data-touched="1"' : ''}></label>` : ''}
     <p class="hint">رصيده: ${esc(balTxt)}${dc !== c ? ' — المقترح بسعر الشراء، ويمكنك تغييره.' : ''}</p></div>`;
 }
 function cvHint() {
