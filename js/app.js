@@ -1744,8 +1744,8 @@ function openSheet(type, op = null, extra = {}) {
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
   } else if (type === 'transfer') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
-      <div class="field">من حساب <span class="neg">(يُخصم منه: يقلّ ما له أو يكثر ما عليه)</span><div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
-      <div class="field">إلى حساب <span class="pos">(يُضاف إليه: يكثر ما له أو يقلّ ما عليه)</span><div class="chips wrap" role="radiogroup">${chips('to', people, (id) => op ? op.to === id : false)}</div></div>
+      <div class="field">من حساب <span class="neg">— يتحمّل المبلغ (يُكتب عليه)</span><div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
+      <div class="field">إلى حساب <span class="pos">— يُرفع عنه المبلغ (يُكتب له)</span><div class="chips wrap" role="radiogroup">${chips('to', people, (id) => op ? op.to === id : false)}</div></div>
       <div id="trHint" class="trhint"></div>
       <p class="hint">النقد في يدك لا يتغيّر؛ ينتقل المبلغ من رصيد الأول إلى رصيد الثاني.</p>
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
@@ -1881,7 +1881,8 @@ function trHint() {
   };
   const w = (v) => (v > 0 ? 'له ' + money(v) : v < 0 ? 'عليه ' + money(-v) : 'صفر');
   const line = (id, d) => `<div><b>${esc(nameOf(id))}</b>: ${w(bal0(id))} ← <b class="${d < 0 ? 'neg' : 'pos'}">${w(bal0(id) + d)}</b> ${esc(isoCode(c))}</div>`;
-  el.innerHTML = `<div class="sub">بعد الحفظ:</div>${line(from, -a)}${line(to, a)}`;
+  el.innerHTML = `<div><b class="neg">${esc(nameOf(from))}</b> يتحمّل ${money(a)} ${esc(isoCode(c))} عن <b class="pos">${esc(nameOf(to))}</b></div>
+    <div class="sub">بعد الحفظ:</div>${line(from, -a)}${line(to, a)}`;
 }
 function readTarget() {
   const allOn = sheetEl.querySelector('[data-chip="all"]').getAttribute('aria-pressed') === 'true';
