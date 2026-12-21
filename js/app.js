@@ -1339,7 +1339,7 @@ function opLine(op, r) {
     case 'convert': return { title: `تحويل رصيد ${nameOf(op.from)}`,
       sub: `${money(toC(op.fromAmount))} ${code(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${code(op.toCurrency)}${op.note ? ' · ' + op.note : ''}`, amt: '', cls: 'muted' };
     case 'adv_return': return { title: `إرجاع عُهدة من ${nameOf(op.from)}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
-    case 'transfer': return { title: `من ${nameOf(op.from)} إلى ${nameOf(op.to)}`, sub: op.note || '', amt: `${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
+    case 'transfer': return { title: `${nameOf(op.from)} يتحمّل عن ${nameOf(op.to)}`, sub: [`من حساب ${nameOf(op.from)} إلى حساب ${nameOf(op.to)}`, op.note].filter(Boolean).join(' · '), amt: `${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_in': return { title: `أمانة من ${op.from || '—'} إلى ${op.to || '—'}`, sub: op.note || '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'muted' };
     case 'trust_add': {
       const tr = r.trusts[op.trustId];

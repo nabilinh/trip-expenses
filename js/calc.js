@@ -377,8 +377,8 @@ export function statement(trip, id) {
       else if ((op.parts || {})[id]) add(op.currency, op.at, ...pick(op.note, `تسوية ما دفعه ${pn} عنه`, ''), 0, toC(op.parts[id]));
     }
     if (op.type === 'transfer') {
-      if (op.from === id) add(op.currency, op.at, ...pick(op.note, 'نقل إلى ' + name(op.to), ''), toC(op.amount), 0);
-      if (op.to === id) add(op.currency, op.at, ...pick(op.note, 'نقل من ' + name(op.from), ''), 0, toC(op.amount));
+      if (op.from === id) add(op.currency, op.at, ...pick(op.note, 'تحمّل عن ' + name(op.to), ''), toC(op.amount), 0);
+      if (op.to === id) add(op.currency, op.at, ...pick(op.note, 'تحمّله عنه ' + name(op.from), ''), 0, toC(op.amount));
     }
   }
   return out;
