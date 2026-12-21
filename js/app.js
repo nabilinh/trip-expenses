@@ -1833,6 +1833,9 @@ function updateRateHint() {
   if (!h) return;
   const f = parseAmount($('#fFrom', sheetEl).value), to = parseAmount($('#fTo', sheetEl).value);
   const [a] = pressedVals('cur'), [b] = pressedVals('cur2');
+  // صرف العملة: المبلغ المأخوذ يُقترح رمادياً بسعر الخزنة (لا يُكتب مكان ما عددته فعلاً)
+  const toEl = $('#fTo', sheetEl);
+  if (S.sheet?.type === 'exchange' && toEl) { const sg = a && b && a !== b && f > 0 ? suggestDeduct(f, a, b) : ''; toEl.placeholder = sg ? `≈ ${money(toC(sg))} بسعر الخزنة` : '0'; }
   if (!(f > 0 && to > 0)) { h.textContent = ''; return; }
   h.textContent = to >= f ? `السعر: 1 ${code(a)} = ${+(to / f).toFixed(4)} ${code(b)}` : `السعر: 1 ${code(b)} = ${+(f / to).toFixed(4)} ${code(a)}`;
 }
