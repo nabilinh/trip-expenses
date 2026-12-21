@@ -1744,9 +1744,10 @@ function openSheet(type, op = null, extra = {}) {
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
   } else if (type === 'transfer') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
-      <div class="field">من حساب<div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
-      <div class="field">إلى حساب<div class="chips wrap" role="radiogroup">${chips('to', people, (id) => op ? op.to === id : false)}</div></div>
-      <p class="hint">النقد في يدك لا يتغيّر؛ ينقص رصيد الأول ويزيد رصيد الثاني.</p>
+      <div class="field">من حساب <span class="neg">(ينقص رصيده)</span><div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
+      <div class="field">إلى حساب <span class="pos">(يزيد رصيده)</span><div class="chips wrap" role="radiogroup">${chips('to', people, (id) => op ? op.to === id : false)}</div></div>
+      <div id="trHint" class="trhint"></div>
+      <p class="hint">النقد في يدك لا يتغيّر؛ ينتقل المبلغ من رصيد الأول إلى رصيد الثاني.</p>
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
   } else if (type === 'trust_in') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
@@ -1792,7 +1793,7 @@ function openSheet(type, op = null, extra = {}) {
     if (type === 'payout' && pick('to')) pick('to').setAttribute('aria-pressed', 'true');
   }
   updateRateHint();
-  renderDeduct();
+  renderDeduct(); trHint();
   cvHint();
   renderCustom();
   renderExCustom();
@@ -1863,6 +1864,25 @@ function cvHint() {
   h.textContent = mid && c ? `رصيده بـ ${code(c)}: ${x && x.balance ? (x.balance > 0 ? 'له ' : 'عليه ') + money(Math.abs(x.balance)) : 'صفر'}` : '';
 }
 
+// النقل بين حسابين: جملة واضحة بمن ينقص ومن يزيد، ورصيد كل منهما قبل وبعد
+function trHint() {
+  const el = $('#trHint', sheetEl);
+  if (!el || S.sheet?.type !== 'transfer') return;
+  const [from] = pressedVals('from'), [to] = pressedVals('to'), [c] = pressedVals('cur');
+  const a = toC(parseAmount($('#fAmount', sheetEl)?.value || '') || 0);
+  if (!from || !to || !c || !a) { el.innerHTML = ''; return; }
+  if (from === to) { el.innerHTML = '<span class="neg">اختر حسابين مختلفين</span>'; return; }
+  const r = compute(T());
+  const op = S.sheet.op; // عند التعديل: نُرجع أثر النقل القديم أولاً
+  const bal0 = (id) => {
+    let v = (r.mem[id]?.[c]?.balance) || 0;
+    if (op && op.currency === c) { if (op.from === id) v += toC(op.amount); if (op.to === id) v -= toC(op.amount); }
+    return v;
+  };
+  const w = (v) => (v > 0 ? 'له ' + money(v) : v < 0 ? 'عليه ' + money(-v) : 'صفر');
+  const line = (id, d) => `<div><b>${esc(nameOf(id))}</b>: ${w(bal0(id))} ← <b class="${d < 0 ? 'neg' : 'pos'}">${w(bal0(id) + d)}</b> ${esc(isoCode(c))}</div>`;
+  el.innerHTML = `<div class="sub">بعد الحفظ:</div>${line(from, -a)}${line(to, a)}`;
+}
 function readTarget() {
   const allOn = sheetEl.querySelector('[data-chip="all"]').getAttribute('aria-pressed') === 'true';
   const ids = allOn ? sharers(T()) : pressedVals('tg');
@@ -2024,7 +2044,7 @@ sheetEl.addEventListener('click', (e) => {
     } else {
       sheetEl.querySelectorAll(`[data-chip="${g}"]`).forEach((b) => b.setAttribute('aria-pressed', b === chip));
     }
-    updateRateHint();
+    updateRateHint(); trHint();
     if (g === 'split' || g === 'tg' || g === 'all') renderCustom();
     if (g === 'exsplit') renderExCustom();
     if (['to', 'purpose', 'cur', 'dcur'].includes(g)) renderDeduct();
@@ -2316,7 +2336,7 @@ sheetEl.addEventListener('input', (e) => {
 });
 sheetEl.addEventListener('input', (e) => { if (e.target.dataset?.sid) settleSum(); });
 sheetEl.addEventListener('input', (e) => { if (e.target.id === 'pinIn') tryPin(e.target.value); });
-sheetEl.addEventListener('input', () => { updateRateHint(); customHint(); exHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
+sheetEl.addEventListener('input', () => { updateRateHint(); trHint(); customHint(); exHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
 
 // «مبالغ مختلفة»: خانة مبلغ لكل شخص مختار، والقيم المكتوبة تبقى عند تغيير الأشخاص
 function renderCustom() {
