@@ -1744,8 +1744,8 @@ function openSheet(type, op = null, extra = {}) {
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
   } else if (type === 'transfer') {
     body = `${amt('fAmount', op?.amount)}${curRow('cur', c0)}
-      <div class="field">من حساب <span class="neg">(ينقص رصيده)</span><div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
-      <div class="field">إلى حساب <span class="pos">(يزيد رصيده)</span><div class="chips wrap" role="radiogroup">${chips('to', people, (id) => op ? op.to === id : false)}</div></div>
+      <div class="field">من حساب <span class="neg">(يُخصم منه: يقلّ ما له أو يكثر ما عليه)</span><div class="chips wrap" role="radiogroup">${chips('from', people, (id) => op ? op.from === id : false)}</div></div>
+      <div class="field">إلى حساب <span class="pos">(يُضاف إليه: يكثر ما له أو يقلّ ما عليه)</span><div class="chips wrap" role="radiogroup">${chips('to', people, (id) => op ? op.to === id : false)}</div></div>
       <div id="trHint" class="trhint"></div>
       <p class="hint">النقد في يدك لا يتغيّر؛ ينتقل المبلغ من رصيد الأول إلى رصيد الثاني.</p>
       <label class="field">ملاحظة<input id="fNote" value="${esc(op?.note)}" maxlength="80"></label>`;
