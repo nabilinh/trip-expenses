@@ -679,7 +679,7 @@ function openSimpleItems(id, c, f) {
     <p class="sub">${items.length} عملية · الأحدث أولاً · اضغط عملية لفتحها</p>
     <ul class="list">${items.map((it) => { const v = toShow(it.c, it.v); const l = opLine(it.op, r);
       return `<li class="st" data-act="opOpen" data-id="${esc(it.op.id)}"><div class="grow">
-      <div class="st-title">${esc(it.op.desc || it.op.note || l.title)}</div>
+      <div class="st-title">${esc(titleFor(it.op, id, r))}</div>
       <div class="sub">${dateTime(it.op.at).slice(5)} · ${esc(TYPES[it.op.type] || '')}${it.c !== c ? ` · ${money(Math.abs(it.v))} ${isoCode(it.c)}` : ''}</div></div>
       <div class="st-amt"><div class="num ${it.v * sign < 0 ? 'neg' : 'pos'}">${v == null ? 'بلا سعر' : money(Math.abs(v))}</div></div></li>`; }).join('')}</ul>
     <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="${esc(c)}">رجوع إلى الكشف</button></div>`);
@@ -720,7 +720,7 @@ function cardSpec(id, c) {
         const l = opLine(e.op, r);
         const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)}`).join(' + ');
         const v = R(e.v);
-        return { label: e.op.desc || e.op.note || l.title, sub: [dateTime(e.op.at).slice(5), TYPES[e.op.type] || '', opDetail(e.op, id, o), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
+        return { label: titleFor(e.op, id, r), sub: [dateTime(e.op.at).slice(5), TYPES[e.op.type] || '', opDetail(e.op, id, o), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
           value: v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—', color: v < 0 ? 'neg' : v > 0 ? 'pos' : '', bal: money(R(e.bal)) };
       }) });
     }
@@ -952,7 +952,7 @@ function openOrigItems(id, c, f) {
     <div class="mc-sum">${money(Math.abs(row ? row[1] : 0))} ${cur(c)}</div>
     <p class="sub">${items.length} عملية · الأحدث أولاً · اضغط عملية لفتحها</p>
     <ul class="list">${items.map((it) => { const l = opLine(it.op, r); const v = it.v * sign; return `<li class="st" data-act="opOpen" data-id="${esc(it.op.id)}"><div class="grow">
-      <div class="st-title">${esc(it.op.desc || it.op.note || l.title)}</div>
+      <div class="st-title">${esc(titleFor(it.op, id, r))}</div>
       <div class="sub">${dateTime(it.op.at).slice(5)} · ${esc(TYPES[it.op.type] || '')}${it.op.type === 'expense' && toC(it.op.amount) !== Math.abs(it.v) ? ` · نصيبك من ${money(toC(it.op.amount))}` : ''}</div></div>
       <div class="st-amt"><div class="num ${it.v * (f === 'spent' || f === 'taken' ? -1 : 1) < 0 ? 'neg' : 'pos'}">${money(Math.abs(v))}</div></div></li>`; }).join('')}</ul>
     <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="__orig">رجوع إلى الكشف</button></div>`);
@@ -969,7 +969,7 @@ function origOps(x, id) {
   const r = compute(T());
   const rows = [...m.values()].sort((a, b) => a.op.at - b.op.at);
   let bal = 0;
-  for (const e of rows) { bal += e.v; e.bal = bal; e.what = [...e.what].join('، '); e.title = e.op.desc || e.op.note || opLine(e.op, r).title; e.det = opDetail(e.op, id, ''); }
+  for (const e of rows) { bal += e.v; e.bal = bal; e.what = [...e.what].join('، '); e.title = titleFor(e.op, id, r); e.det = opDetail(e.op, id, ''); }
   return rows.reverse();
 }
 const byDate = () => localStorage.getItem('stByDate') === '1';
@@ -1050,6 +1050,14 @@ function openSimple(id, c) {
 }
 // الحركة بالتفصيل بعملة الكشف: كل عملية محوّلة بسعر الخزنة، والرصيد بعد كل عملية (الأحدث أولاً)
 // توضيح العملية للفرد: «نصيبه من 3 · المصروف كله 33 SAR» أو «المبلغ الأصلي 200 SAR»
+// عنوان العملية في كشف فرد: النقل بجملة «تحمّل عن فلان / تحمّله عنه فلان» والملاحظة بعدها
+function titleFor(op, id, r) {
+  if (op.type === 'transfer') {
+    const ph = op.from === id ? `تحمّل عن ${nameOf(op.to)}` : op.to === id ? `تحمّله عنه ${nameOf(op.from)}` : opLine(op, r).title;
+    return op.note ? `${ph} — ${op.note}` : ph;
+  }
+  return op.desc || op.note || opLine(op, r).title;
+}
 function opDetail(op, id, orig) {
   if (op.type === 'expense') {
     const t = T(), parts = partsOf(t, op), mine = parts.filter((p) => p.id === id);
@@ -1096,7 +1104,7 @@ function movesHtml(id, c) {
       const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `\u2068${money(Math.abs(v))} ${isoCode(cc)}\u2069`).join(' + ');
       const v = R(e.v);
       return `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow">
-        <div class="st-title">${esc(e.op.desc || e.op.note || l.title)}</div>
+        <div class="st-title">${esc(titleFor(e.op, id, r))}</div>
         <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(TYPES[e.op.type] || '')}</div>
         ${(o || e.op.type === 'expense') && opDetail(e.op, id, o) ? `<div class="src">${esc(opDetail(e.op, id, o))}</div>` : ''}${e.miss.length ? `<div class="src">بلا سعر: ${esc(e.miss.join('، '))}</div>` : ''}</div>
         <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : 'sub'}">${v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—'}</div>
