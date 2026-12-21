@@ -1809,7 +1809,7 @@ function openSheet(type, op = null, extra = {}) {
     if (type === 'payout' && pick('to')) pick('to').setAttribute('aria-pressed', 'true');
   }
   updateRateHint();
-  renderDeduct(); trHint();
+  renderDeduct(); trHint(); cvSuggest();
   cvHint();
   renderCustom();
   renderExCustom();
@@ -1871,6 +1871,18 @@ function renderDeduct() {
   box.innerHTML = `<div class="field">يُخصم من رصيده بـ<div class="chips wrap" role="radiogroup">${chips('dcur', T().currencies.map((x) => [x, code(x)]), (x) => x === dc)}</div>
     ${dc !== c ? `<label class="crow"><span>المبلغ بـ ${esc(code(dc))}</span><input id="dAmt" data-cur="${esc(dc)}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(aVal ?? '')}" ${touched ? 'data-touched="1"' : ''}></label>` : ''}
     <p class="hint">رصيده: ${esc(balTxt)}${dc !== c ? ' — المقترح بسعر الشراء، ويمكنك تغييره.' : ''}</p></div>`;
+}
+// تحويل رصيد: المبلغ المضاف يُقترح بسعر الخزنة؛ ما كُتب بيدك لزوج عملات لا ينتقل إلى زوج آخر
+function cvSuggest(force) {
+  if (S.sheet?.type !== 'convert') return;
+  const to = $('#fTo', sheetEl), fr = $('#fFrom', sheetEl);
+  if (!to || !fr) return;
+  const [a] = pressedVals('cur'), [b] = pressedVals('cur2');
+  const pair = `${a}>${b}`;
+  if (!to.dataset.pair) { to.dataset.pair = pair; if (to.value) to.dataset.touched = '1'; } // عند فتح عملية محفوظة: مبلغها كما هو
+  if (to.dataset.pair !== pair) { to.dataset.pair = pair; delete to.dataset.touched; force = true; }
+  if (to.dataset.touched && !force) return;
+  to.value = a && b && a !== b ? suggestDeduct(parseAmount(fr.value), a, b) : '';
 }
 function cvHint() {
   const h = $('#cvHint', sheetEl);
@@ -2067,6 +2079,7 @@ sheetEl.addEventListener('click', (e) => {
     if (['to', 'purpose', 'cur', 'dcur'].includes(g)) renderDeduct();
     if (['from', 'cur'].includes(g)) cvHint();
     if (g === 'cur2') exHint();
+    if (g === 'cur' || g === 'cur2') cvSuggest();
     return;
   }
   const b = e.target.closest('[data-act]');
@@ -2353,6 +2366,7 @@ sheetEl.addEventListener('input', (e) => {
 });
 sheetEl.addEventListener('input', (e) => { if (e.target.dataset?.sid) settleSum(); });
 sheetEl.addEventListener('input', (e) => { if (e.target.id === 'pinIn') tryPin(e.target.value); });
+sheetEl.addEventListener('input', (e) => { if (e.target.id === 'fTo' && S.sheet?.type === 'convert') e.target.dataset.touched = '1'; if (e.target.id === 'fFrom') cvSuggest(); });
 sheetEl.addEventListener('input', () => { updateRateHint(); trHint(); customHint(); exHint(); countHint(); const e = $('#fErr', sheetEl); if (e) e.textContent = ''; });
 
 // «مبالغ مختلفة»: خانة مبلغ لكل شخص مختار، والقيم المكتوبة تبقى عند تغيير الأشخاص
