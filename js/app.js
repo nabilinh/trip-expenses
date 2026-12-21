@@ -555,6 +555,13 @@ async function deleteOp(id) {
   await save(); toast('حُذفت', { label: 'تراجع', fn: () => restore(rec.id, true) });
 }
 // فتح عملية من أي حركة: تفاصيلها وتعديل وحذف بتأكيدين
+// جملة النقل الواضحة: من يتحمّل عن من، وأثرها على كل منهما
+function trSentence(op) {
+  if (op.type !== 'transfer') return '';
+  const a = `<bdi>${money(toC(op.amount))} ${esc(isoCode(op.currency))}</bdi>`;
+  return `<div class="trhint"><div><b class="neg">${esc(nameOf(op.from))}</b> يتحمّل ${a} عن <b class="pos">${esc(nameOf(op.to))}</b></div>
+    <div class="sub">${esc(nameOf(op.from))}: يُكتب عليه ${a} · ${esc(nameOf(op.to))}: يُكتب له ${a}</div></div>`;
+}
 function openOp(id, step = 0) {
   const t = T(), r = compute(t);
   const op = t.ops.find((o) => o.id === id);
@@ -565,6 +572,7 @@ function openOp(id, step = 0) {
     <div class="mc-sum">${esc(l.title)}</div>
     <p class="sub">${dateTime(op.at)}${l.sub ? ' · ' + esc(stripTags(l.sub)) : ''}</p>
     ${l.amt ? `<p class="num ${l.cls || ''}" style="font-size:20px;font-weight:700">${l.amt}</p>` : ''}
+    ${trSentence(op)}
     ${step ? delConfirm(op, step === 2, 'opDel2', 'opDelDo', 'opBack') : `<div class="actions">
       ${canEdit ? `<button class="btn primary" data-act="opEdit" data-id="${esc(id)}">تعديل</button>` : ''}
       ${op.type === 'expense' && !op.gain ? `<button class="btn" data-act="repeat" data-id="${esc(id)}">تكرار</button>` : ''}
@@ -1482,7 +1490,7 @@ function opsListHtml() {
       extra = delConfirm(op, S.confirm.startsWith('op2:'), 'askDel2', 'delOp', 'cancel');
     } else if (isOpen) {
       const tr = r.trusts[op.id];
-      extra = `<div class="opacts">
+      extra = `${trSentence(op)}<div class="opacts">
         ${op.type === 'expense' && !op.gain ? `<button class="btn" data-act="repeatOp" data-id="${esc(op.id)}">تكرار</button>` : ''}
         ${op.type === 'count' || op.type === 'settle' || op.gain ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
         ${tr ? `<button class="btn" data-act="trustOpen" data-id="${esc(op.id)}">فتح الأمانة</button>` : ''}
@@ -1889,7 +1897,7 @@ function trHint() {
   };
   const w = (v) => (v > 0 ? 'له ' + money(v) : v < 0 ? 'عليه ' + money(-v) : 'صفر');
   const line = (id, d) => `<div><b>${esc(nameOf(id))}</b>: ${w(bal0(id))} ← <b class="${d < 0 ? 'neg' : 'pos'}">${w(bal0(id) + d)}</b> ${esc(isoCode(c))}</div>`;
-  el.innerHTML = `<div><b class="neg">${esc(nameOf(from))}</b> يتحمّل ${money(a)} ${esc(isoCode(c))} عن <b class="pos">${esc(nameOf(to))}</b></div>
+  el.innerHTML = `<div><b class="neg">${esc(nameOf(from))}</b> يتحمّل <bdi>${money(a)} ${esc(isoCode(c))}</bdi> عن <b class="pos">${esc(nameOf(to))}</b></div>
     <div class="sub">بعد الحفظ:</div>${line(from, -a)}${line(to, a)}`;
 }
 function readTarget() {
