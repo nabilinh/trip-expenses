@@ -318,3 +318,11 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .actions.top3 .btn { padding: 4px; font-size: 16px; }
 .trhint { background: var(--chip); border-radius: 12px; padding: 8px 12px; margin: 6px 0; line-height: 1.8; }
 .trhint:empty { display: none; }
+/* ملخص «ما دفعه من جيبه» */
+.pocket .srow { grid-template-columns: 1fr auto; }
+.pocket button.srow { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); font: inherit; color: inherit; text-align: right; cursor: pointer; min-height: 44px; }
+.pocket .srow:first-child { border-top: 0; }
+.pocket .srow.sub2 { padding-inline-start: 18px; font-size: 15px; color: var(--muted, #666); }
+.pocket .srow.sub2 b { font-size: 16px; font-weight: 700; color: var(--ink, inherit); }
+.pocket .srow.big span { font-weight: 800; }
+.pocket .srow.big b { color: var(--brand); font-size: 22px; }

@@ -1,6 +1,6 @@
 // الواجهة: كل الشاشات تُرسم من الحالة S ثم تُربط الأزرار بـ data-act.
 import * as db from './store.js';
-import { compute, settle, memberUsed, opInvolves, splitBy, currencyUsed, toC, sharers, statement, partsOf, exParts } from './calc.js';
+import { compute, settle, memberUsed, opInvolves, splitBy, currencyUsed, toC, sharers, statement, partsOf, exParts, sharesOf } from './calc.js';
 import { money, parseAmount, dateTime, today, esc, uid, copyText, saveFile, code, flag, isoCode, curName, localInput, fromLocalInput } from './util.js';
 import * as sync from './sync.js';
 
@@ -1295,24 +1295,57 @@ function memberTableHtml(r) {
 }
 
 // ما دفعه فرد (مثل «المحل») من جيبه، موزّعاً على الأفراد — هو ما يُسجَّل سحباً لكل واحد
+// ملخص ما دفعه فرد من جيبه بعملة: الكل، نصيبه هو، على غيره (لكل شخص)، وما سُوّي منه
+function pocketData(payerId, c) {
+  const t = T();
+  const exps = t.ops.filter((o) => o.type === 'expense' && o.paidBy === payerId && o.currency === c).sort((a, b) => b.at - a.at);
+  const by = {}; let all = 0;
+  for (const o of exps) { all += toC(o.amount); const sh = sharesOf(t, o); for (const id in sh) by[id] = (by[id] || 0) + sh[id]; }
+  const setl = {};
+  for (const o of t.ops) if (o.type === 'settle' && o.payer === payerId && o.currency === c) for (const id in o.parts || {}) setl[id] = (setl[id] || 0) + toC(o.parts[id]);
+  const own = by[payerId] || 0;
+  const others = t.members.filter((m) => m.id !== payerId && by[m.id]).map((m) => ({ m, v: by[m.id], s: setl[m.id] || 0 }));
+  const onOthers = others.reduce((a, x) => a + x.v, 0), settled = others.reduce((a, x) => a + x.s, 0);
+  return { exps, all, own, others, onOthers, settled, pending: all - own - onOthers };
+}
 function paidTables(r) {
   const t = T();
   let html = '';
   for (const payer of t.members) {
-    const byCur = r.paid[payer.id];
-    if (!byCur) continue;
-    for (const c in byCur) {
-      const rows = t.members.filter((m) => byCur[c][m.id]);
-      const total = rows.reduce((s, m) => s + byCur[c][m.id], 0);
-      const others = rows.filter((m) => m.id !== payer.id && byCur[c][m.id] > 0);
+    if (!r.paid[payer.id]) continue;
+    const curs = [...new Set(t.ops.filter((o) => o.type === 'expense' && o.paidBy === payer.id).map((o) => o.currency))];
+    for (const c of curs) {
+      const d = pocketData(payer.id, c);
+      if (!d.all) continue;
+      const left = (r.paid[payer.id][c] || {});
+      const canSettle = t.members.some((m) => m.id !== payer.id && left[m.id] > 0);
       html += `<div class="memhead"><h2>ما دفعه ${esc(payer.name)} من جيبه ${cur(c)}</h2>
-        ${others.length ? `<button class="btn sm" data-act="askSettle" data-id="${esc(payer.id)}" data-c="${esc(c)}">تسوية</button>` : ''}</div><div class="scroll"><table>
-        <thead><tr><th>عن</th><th>المبلغ</th></tr></thead>
-        <tbody>${rows.map((m) => `<tr><th data-member="${esc(m.id)}">${esc(m.name)}</th><td class="num">${money(byCur[c][m.id])}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><th>المجموع</th><td class="num">${money(total)}</td></tr></tfoot></table></div>`;
+        ${canSettle ? `<button class="btn sm" data-act="askSettle" data-id="${esc(payer.id)}" data-c="${esc(c)}">تسوية</button>` : ''}</div>
+        <div class="card pocket">
+          <button type="button" class="srow" data-act="pocket" data-id="${esc(payer.id)}" data-c="${esc(c)}" data-m=""><span>دفع من جيبه كله ‹</span><b class="num">${money(d.all)}</b></button>
+          <div class="srow sub2"><span>منها نصيبه هو</span><b class="num">${money(d.own)}</b></div>
+          <div class="srow big"><span>على غيره</span><b class="num">${money(d.onOthers)}</b></div>
+          ${d.others.map((x) => `<button type="button" class="srow sub2" data-act="pocket" data-id="${esc(payer.id)}" data-c="${esc(c)}" data-m="${esc(x.m.id)}"><span>${esc(x.m.name)} ‹${x.s ? ` <small class="sub">سُوّي ${money(x.s)}</small>` : ''}</span><b class="num">${money(x.v)}</b></button>`).join('')}
+          ${d.settled ? `<div class="srow sub2"><span>سُوّي منه</span><b class="num">${money(d.settled)}</b></div><div class="srow"><span>الباقي على غيره</span><b class="num">${money(d.onOthers - d.settled)}</b></div>` : ''}
+          ${d.pending ? `<div class="srow sub2"><span>لم يُقسَّم بعد</span><b class="num">${money(d.pending)}</b></div>` : ''}
+        </div>`;
     }
   }
   return html;
+}
+// المصاريف التي دفعها فرد من جيبه (كلها، أو ما فيه نصيب شخص معيّن)
+function openPocket(payerId, c, mid) {
+  const t = T(), d = pocketData(payerId, c);
+  const list = mid ? d.exps.filter((o) => sharesOf(t, o)[mid]) : d.exps;
+  const sum = mid ? list.reduce((a, o) => a + (sharesOf(t, o)[mid] || 0), 0) : d.all;
+  showPanel(`<h2>${mid ? `ما دفعه ${esc(nameOf(payerId))} عن ${esc(nameOf(mid))}` : `ما دفعه ${esc(nameOf(payerId))} من جيبه`} ${cur(c)}</h2>
+    <div class="mc-sum">${money(sum)} ${esc(isoCode(c))}</div>
+    <p class="sub">${list.length} مصروف · الأحدث أولاً · اضغط مصروفاً لفتحه</p>
+    <ul class="list">${list.map((o) => { const sh = sharesOf(t, o); const n = Object.keys(sh).length;
+      return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${esc(o.desc || 'مصروف')}</div>
+        <div class="sub">${dateTime(o.at).slice(5)} · المصروف كله ${money(toC(o.amount))} ${esc(isoCode(c))}${mid ? ` · نصيب ${esc(nameOf(mid))} من ${n}` : ` · على ${esc(targetLabel(o))}`}</div></div>
+        <div class="st-amt"><div class="num">${money(mid ? sh[mid] : toC(o.amount))}</div></div></li>`; }).join('') || '<li class="empty">لا شيء.</li>'}</ul>
+    <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
 // تسوية مع من دفع من جيبه: كل ما عليه الأفراد له بهذه العملة يُعدّ مسدَّداً (سُجّل في المحل)
@@ -2489,8 +2522,13 @@ function summaryText() {
   for (const payer of t.members) {
     const byCur = r.paid[payer.id];
     if (!byCur) continue;
-    L.push('', `🏪 ما دفعه ${payer.name} من جيبه:`);
-    for (const c in byCur) for (const id in byCur[c]) L.push(`• عن ${nameOf(id)}: ${money(byCur[c][id])} ${code(c)}`);
+    for (const c of [...new Set(t.ops.filter((o) => o.type === 'expense' && o.paidBy === payer.id).map((o) => o.currency))]) {
+      const d = pocketData(payer.id, c);
+      if (!d.all) continue;
+      L.push('', `💳 ما دفعه ${payer.name} من جيبه (${code(c)}):`, `• دفع كله: ${money(d.all)}`, `• منها نصيبه: ${money(d.own)}`, `• على غيره: ${money(d.onOthers)}`);
+      for (const x of d.others) L.push(`   ${x.m.name}: ${money(x.v)}${x.s ? ` (سُوّي ${money(x.s)})` : ''}`);
+      if (d.settled) L.push(`• سُوّي منه: ${money(d.settled)} · الباقي على غيره: ${money(d.onOthers - d.settled)}`);
+    }
   }
   }
   const advL = [];
@@ -2574,6 +2612,7 @@ main.addEventListener('click', async (e) => {
     case 'trustMenu': openTrustMenu(); return;
     case 'count': openCount(); return;
     case 'askSettle': openSettle(id, b.dataset.c); return;
+    case 'pocket': openPocket(id, b.dataset.c, b.dataset.m); return;
     case 'repeatOp': { const o = t.ops.find((x) => x.id === id); if (o) openSheet('expense', o, { copy: true }); return; }
     case 'countFix': {
       const o = t.ops.find((x) => x.id === id);
