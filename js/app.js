@@ -2518,6 +2518,9 @@ function summaryText() {
       const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
       L.push(`  ب${curName(c)}: ${bal} (${memberLines(x, false).map(([k, v]) => `${k} ${v > 0 ? '+' : '−'}${money(Math.abs(v))}`).join('، ')})`);
     }
+    // ما أخذه نقداً بعملة وخُصم من رصيده بعملة أخرى: يُذكر صراحة حتى لا يظن الفرد أن التحويل خاطئ
+    for (const o of t.ops) if (o.type === 'payout' && o.to === m.id && o.purpose !== 'advance' && o.dCur && o.dCur !== o.currency)
+      L.push(`  • ${dateTime(o.at).slice(5)}: أخذ ${money(toC(o.amount))} ${code(o.currency)} نقداً · خُصم من رصيده ${money(toC(o.dAmount))} ${code(o.dCur)}${o.note ? ' — ' + o.note : ''}`);
   }
   const st = settle(t, r);
   if (r.used.some((c) => c !== t.baseCurrency) && t.members.every((m) => st[m.id] != null)) {
