@@ -1085,7 +1085,7 @@ function openSimple(id, c) {
 // عنوان العملية في كشف فرد: النقل بجملة «تحمّل عن فلان / تحمّله عنه فلان» والملاحظة بعدها
 function titleFor(op, id, r) {
   if (op.type === 'transfer') {
-    const ph = op.from === id ? `تحمّل عن ${nameOf(op.to)}` : op.to === id ? `تحمّله عنه ${nameOf(op.from)}` : opLine(op, r).title;
+    const ph = op.from === id ? `تحمّل عن ${nameOf(op.to)}` : op.to === id ? `تحمّله عنه ${nameOf(op.from)}` : opLine0(op, r).title;
     return op.note ? `${ph} — ${op.note}` : ph;
   }
   if (op.type === 'payout' && op.to === id && op.purpose !== 'advance') {
@@ -1399,7 +1399,15 @@ function openSettle(payerId, c) {
       <button class="btn" data-act="closeSheet">إلغاء</button></div>`);
 }
 
+// غير المصروف: نوع العملية أولاً ثم الملاحظة في العنوان
 function opLine(op, r) {
+  const x = opLine0(op, r);
+  if (op.type === 'expense' || !op.note) return x;
+  const n = x.raw ? esc(op.note) : op.note;
+  const sub = String(x.sub || '').split(' · ').filter((p) => p !== n && p !== op.note).join(' · ');
+  return { ...x, title: `${x.title} — ${n}`, sub };
+}
+function opLine0(op, r) {
   switch (op.type) {
     case 'settle': {
       const v = Object.values(op.parts || {}).reduce((s, x) => s + toC(x), 0);
@@ -1407,7 +1415,7 @@ function opLine(op, r) {
         amt: `${money(v)} ${cur(op.currency)}`, cls: 'muted' };
     }
     case 'expense': return { title: op.desc || op.cat || 'مصروف', sub: `${op.cat && op.desc ? op.cat + ' · ' : ''}على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}${op.fromAdv ? ` · من عُهدة ${nameOf(op.fromAdv)}` : ''}`, amt: toC(op.amount) < 0 ? `+${money(-toC(op.amount))} ${cur(op.currency)}` : `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: toC(op.amount) < 0 ? 'pos' : 'neg' };
-    case 'receipt': return { title: `من ${nameOf(op.from)}`, sub: op.note || 'استلام', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
+    case 'receipt': return { title: `استلام من ${nameOf(op.from)}`, sub: '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'exchange': return {
       title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
       sub: `${r.pot && r.pot.pot.has(op.id) ? 'خزنة الرحلة' : 'لـ ' + esc(targetLabel(op))}${op.note ? ' · ' + esc(op.note) : ''}`, amt: '', cls: '', raw: true };
