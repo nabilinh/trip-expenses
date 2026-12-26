@@ -576,8 +576,8 @@ function openOp(id, step = 0) {
   const l = opLine(op, r);
   const canEdit = op.type !== 'count' && op.type !== 'settle' && !op.gain;
   showPanel(`<h2>${esc(TYPES[op.type] || '')}</h2>
-    <div class="mc-sum">${esc(l.title)}</div>
-    <p class="sub">${dateTime(op.at)}${l.sub ? ' · ' + esc(stripTags(l.sub)) : ''}</p>
+    <div class="mc-sum">${l.raw ? l.title : esc(l.title)}</div>
+    <p class="sub">${dateTime(op.at)}${l.sub ? ' · ' + esc(stripTags(l.sub)) : ''}${op.type === 'expense' && op.note ? ' · ' + esc(op.note) : ''}</p>
     ${l.amt ? `<p class="num ${l.cls || ''}" style="font-size:20px;font-weight:700">${l.amt}</p>` : ''}
     ${trSentence(op)}
     ${step ? delConfirm(op, step === 2, 'opDel2', 'opDelDo', 'opBack') : `<div class="actions">
