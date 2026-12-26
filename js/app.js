@@ -775,6 +775,7 @@ function cardSpec(id, c) {
   if (id === '__trust') return trustSpec(c);
   if (id === '__cost') return costSpec(c);
   if (id === '__ops') return opsSpec();
+  if (id === '__stmt') return stmtSpec(c);
   const r = compute(T());
   const t = T();
   const unit = (x) => curName(x).replace(/^ال/, '');
@@ -975,14 +976,14 @@ function downloadBlob(name, blob) {
 async function savePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
+  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
   toast('حُفظ في «التنزيلات»');
 }
 // فتح ملف PDF مباشرة في قارئ الهاتف بلا مشاركة
 async function openPdf(id, c) {
   toast('يُفتح ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
+  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
   const url = URL.createObjectURL(file);
   const w = window.open(url, '_blank');
   if (!w) downloadBlob(file.name, file);
@@ -999,7 +1000,7 @@ function viewCard(id, c) {
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
+  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
 }
 async function shareImage(id, c) {
   const cv = drawCard(cardSpec(id, c), 2);
@@ -2537,10 +2538,45 @@ function openStatement(id, unified = S.stU) {
     ${S.stU ? '' : `<div class="chips"><button class="chip" data-act="stByDate" data-id="${esc(id)}" data-v="0" aria-pressed="${localStorage.getItem('stByDate') !== '1'}">حسب العملة</button>
       <button class="chip" data-act="stByDate" data-id="${esc(id)}" data-v="1" aria-pressed="${localStorage.getItem('stByDate') === '1'}">بالتاريخ (كل العملات)</button></div>`}
     <p class="hint">${S.stU ? 'حركة واحدة بالدينار: العملات الأخرى مرحّلة في أعلاها (آخر الحركة) بسعرها. اضغط الخلاصة لعرض كل عملة وحدها.' : (localStorage.getItem('stByDate') === '1' ? 'كل العمليات بكل العملات، الأحدث أولاً، وكل مبلغ بعملته ورصيد تلك العملة بعده. «+» له، «−» عليه.' : 'لكل عملة حركتها، الأحدث أولاً. «+» له، «−» عليه. اضغط الخلاصة لعرض الحركة كلها بالدينار.')}</p>${body}
+    <div class="actions"><button class="btn" data-act="viewCard" data-id="__stmt" data-c="${esc(id)}">👁️ فتح PDF</button>
+      <button class="btn" data-act="savePdf" data-id="__stmt" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>
     <div class="bar"><button class="btn primary" data-act="mCopy" data-id="${esc(id)}">نسخ الحركة (واتساب)</button>
     <button class="btn" data-act="mMenu" data-id="${esc(id)}">رجوع</button></div>`);
 }
 
+// حركة الحساب كملف PDF بالبطاقات، بنفس العرض المختار (بالدينار كلها / بالتاريخ / حسب العملة)
+function stmtSpec(id) {
+  const st = statement(T(), id);
+  const sm = memberSummary(compute(T()), id);
+  const row = (r, c, bal) => ({ label: r.title, sub: [r.carry ? '' : dateTime(r.at).slice(5), r.sub].filter(Boolean).join(' · '), value: `${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)}`, color: r.debit ? 'neg' : 'pos', bal });
+  const spec = { title: `حركة حساب ${nameOf(id)}`, sub: `${T().name} · ${dateTime(Date.now())}`, badge: '', sections: [], total: { label: 'الخلاصة', value: sm.text.replace(/^الخلاصة:\s*/, ''), color: sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : '' }, notes: [] };
+  const balT = (bal, c) => `${bal < 0 ? '−' : ''}${money(Math.abs(bal))} ${code(c)}`;
+  if (S.stU) {
+    const u = unifiedRows(id);
+    let bal = 0;
+    const rows = u.rows.map((r) => { bal += r.credit - r.debit; return row(r, u.acct, balT(bal, u.acct)); });
+    spec.badge = 'بالدينار';
+    spec.sections.push({ head: `كل الحركة ب${curName(u.acct)} — الأحدث أولاً`, rows: rows.reverse() });
+    if (u.missing.length) spec.notes.push(`لم تُرحَّل (بلا سعر): ${u.missing.join('، ')}`);
+    return spec;
+  }
+  if (sm.rest.length) spec.notes.push(`لم تُحسب في الخلاصة: ${sm.rest.join('، ')}`);
+  if (byDate()) {
+    const all = [];
+    for (const c in st) { let bal = 0; st[c].forEach((r, i) => { bal += r.credit - r.debit; all.push({ r, c, bal, i }); }); }
+    all.sort((a, b) => b.r.at - a.r.at || b.i - a.i);
+    const ac = addCum(all, (x) => x.r.at, (x) => x.r.credit - x.r.debit);
+    spec.badge = 'كل العملات';
+    spec.sections.push({ head: `كل العمليات بالتاريخ — الرصيد تراكمي ب${curName(ac)}`, rows: all.map((x) => row(x.r, x.c, cumTxt(x, ac))) });
+    return spec;
+  }
+  for (const c in st) {
+    let bal = 0;
+    const rows = st[c].map((r) => { bal += r.credit - r.debit; return row(r, c, balT(bal, c)); });
+    spec.sections.push({ head: `${flag(c)} ب${curName(c)} — الأحدث أولاً`, headVal: `${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'} ${code(c)}`, headColor: bal > 0 ? 'pos' : bal < 0 ? 'neg' : '', rows: rows.reverse() });
+  }
+  return spec;
+}
 function statementText(id) {
   const st = statement(T(), id);
   const sm = memberSummary(compute(T()), id);
