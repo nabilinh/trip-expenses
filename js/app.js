@@ -655,7 +655,7 @@ function memItems(id) {
       case 'receipt': if (op.from === id) push(op, 'given', op.currency, toC(op.amount)); break;
       case 'expense':
         if (op.paidBy === id) push(op, 'given', op.currency, toC(op.amount));
-        for (const p of partsOf(t, op)) if (p.id === id) { const [mc, mv] = op.paidBy ? [op.currency, p.cents] : conv(op.currency, p.cents); push(op, 'spent', mc, mv, op.currency, p.cents); }
+        for (const p of partsOf(t, op)) if (p.id === id) { const [mc, mv] = [op.currency, p.cents]; push(op, 'spent', mc, mv, op.currency, p.cents); }
         break;
       case 'exchange': {
         if (PI.pot.has(op.id)) break;
@@ -713,7 +713,7 @@ function cardSpec(id, c) {
     if (byDate()) {
       const all = origAll(id, origData(id));
       if (all.length) spec.sections.push({ head: 'كل العمليات بالتاريخ — الأحدث أولاً', headVal: 'الرصيد ↓', headColor: '',
-        rows: all.map((e) => ({ label: e.title, sub: [dateTime(e.op.at).slice(5), e.what, e.det].filter(Boolean).join(' · '), value: `${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${isoCode(e.c)}`, color: e.v < 0 ? 'neg' : 'pos', bal: `${money(e.bal)} ${isoCode(e.c)}` })) });
+        rows: all.map((e) => ({ label: e.title, sub: [dateTime(e.op.at).slice(5), e.what, e.det].filter(Boolean).join(' · '), value: `${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${isoCode(e.c)}`, color: e.v < 0 ? 'neg' : 'pos', bal: `${e.cum < 0 ? '−' : ''}${money(Math.abs(e.cum))} ${isoCode(all.acct)}` })) });
     }
     const sm = memberSummary(r, id);
     spec.total = { label: 'الخلاصة للتسوية (بسعر الخزنة)', value: sm.text.replace('الخلاصة: ', ''), color: sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : '' };
@@ -985,10 +985,26 @@ function origOps(x, id) {
 }
 const byDate = () => localStorage.getItem('stByDate') === '1';
 // كل عمليات الكشف بالعملات الأصلية معاً بالتاريخ، الأحدث أولاً (كل مبلغ بعملته ورصيدها)
+// الرصيد التراكمي بعملة الحساب (الدينار) لقائمة عمليات بكل العملات: كل مبلغ يُحوَّل بسعر الخزنة
+function addCum(list, atOf, vOf) {
+  const r = compute(T()), acct = r.pot.acct, rate = r.pot.rate;
+  let b = 0;
+  const asc = list.map((x, k) => ({ x, k })).sort((a, z) => atOf(a.x) - atOf(z.x) || z.k - a.k);
+  for (const { x } of asc) {
+    const c = x.c, v = vOf(x);
+    const d = c === acct ? v : rate[c] ? Math.round((v * rate[c]) / 10) * 10 : null;
+    if (d == null) x.miss = true; else b += d;
+    x.cum = b;
+  }
+  return acct;
+}
+const cumTxt = (x, acct) => `${x.cum < 0 ? '−' : ''}${money(Math.abs(x.cum))} ${code(acct)}${x.miss ? ' (بلا سعر)' : ''}`;
 function origAll(id, blocks) {
   const all = [];
   for (const x of blocks) origOps(x, id).forEach((e, i) => all.push({ ...e, c: x.c, i }));
-  return all.sort((a, b) => b.op.at - a.op.at || a.i - b.i);
+  all.sort((a, b) => b.op.at - a.op.at || a.i - b.i);
+  all.acct = addCum(all, (x) => x.op.at, (x) => x.v);
+  return all;
 }
 function openOrig(id) {
   const blocks = origData(id);
@@ -1006,10 +1022,10 @@ function openOrig(id) {
       <ul class="list ops-in">${origOps(x, id).map((e) => `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow"><div class="st-title">${esc(e.title)}</div>
         <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(e.what)}</div>${e.det ? `<div class="src">${esc(e.det)}</div>` : ''}</div>
         <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)}</div><div class="sub num">${money(e.bal)}</div></div></li>`).join('')}</ul>`}`).join('') || '<div class="empty">لا توجد حركة.</div>'}
-    ${byDate() && blocks.length ? `<p class="subhead">كل العمليات بالتاريخ — الأحدث أولاً، وكل مبلغ بعملته ورصيدها بعده</p>
-      <ul class="list ops-in">${origAll(id, blocks).map((e) => `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow"><div class="st-title">${esc(e.title)}</div>
+    ${byDate() && blocks.length ? `<p class="subhead">كل العمليات بالتاريخ — الأحدث أولاً، كل مبلغ بعملته، والرصيد التراكمي ب${esc(curName(r.pot.acct))}</p>
+      <ul class="list ops-in">${origAll(id, blocks).map((e, _i, A) => `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow"><div class="st-title">${esc(e.title)}</div>
         <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(e.what)}</div>${e.det ? `<div class="src">${esc(e.det)}</div>` : ''}</div>
-        <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)} <small>${esc(code(e.c))}</small></div><div class="sub num">${money(e.bal)} ${esc(code(e.c))}</div></div></li>`).join('')}</ul>` : ''}
+        <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)} <small>${esc(code(e.c))}</small></div><div class="sub num">${esc(cumTxt(e, A.acct))}</div></div></li>`).join('')}</ul>` : ''}
     <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
     <div class="actions three"><button class="btn primary" data-act="viewCard" data-id="${esc(id)}" data-c="__orig">👁️ فتح PDF</button>
     <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="__orig">⬇️ حفظ PDF</button>
@@ -1031,7 +1047,8 @@ function origText(id) {
   }
   if (byDate()) {
     out.push('', 'كل العمليات بالتاريخ (الأحدث أولاً):');
-    for (const e of origAll(id, origData(id))) out.push(`   ${dateTime(e.op.at).slice(5)} ${e.title}${e.det ? ' (' + e.det + ')' : ''}: ${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${isoCode(e.c)} ← الرصيد ${money(e.bal)} ${isoCode(e.c)}`);
+    const A = origAll(id, origData(id));
+    for (const e of A) out.push(`   ${dateTime(e.op.at).slice(5)} ${e.title}${e.det ? ' (' + e.det + ')' : ''}: ${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${isoCode(e.c)} ← الرصيد ${cumTxt(e, A.acct)}`);
   }
   out.push('', `للتسوية بسعر الخزنة: ${memberSummary(r, id).text}`);
   return out.join('\n');
@@ -2304,12 +2321,13 @@ function openStatement(id, unified = S.stU) {
     const all = [];
     for (const c of curs) { let bal = 0; st[c].forEach((r, i) => { bal += r.credit - r.debit; all.push({ r, c, bal, i }); }); }
     all.sort((a, b) => b.r.at - a.r.at || b.i - a.i);
-    body = `<div class="st-head"><span>كل العملات بالتاريخ — الأحدث أولاً</span></div>
-      <ul class="list">${all.map(({ r, c, bal }) => `<li class="st"${r.opId ? ` data-act="opOpen" data-id="${esc(r.opId)}"` : ''}><div class="grow">
+    const ac = addCum(all, (x) => x.r.at, (x) => x.r.credit - x.r.debit);
+    body = `<div class="st-head"><span>كل العملات بالتاريخ — الأحدث أولاً · الرصيد التراكمي ب${curName(ac)}</span></div>
+      <ul class="list">${all.map((x0) => { const { r, c } = x0; return `<li class="st"${r.opId ? ` data-act="opOpen" data-id="${esc(r.opId)}"` : ''}><div class="grow">
           <div class="st-title">${esc(r.title)}</div>
           <div class="sub">${dateTime(r.at).slice(5)}${r.sub ? ' · ' + esc(r.sub) : ''}</div></div>
         <div class="st-amt"><div class="num ${r.debit ? 'neg' : 'pos'}">${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} <small>${esc(code(c))}</small></div>
-          <div class="sub num">الرصيد ${sign(bal)} ${esc(code(c))}</div></div></li>`).join('')}</ul>`;
+          <div class="sub num">الرصيد ${esc(cumTxt(x0, ac))}</div></div></li>`; }).join('')}</ul>`;
   } else body = curs.length ? curs.map((c) => {
     let bal = 0;
     const rows = st[c].map((r) => {
@@ -2360,8 +2378,9 @@ function statementText(id) {
       L.push(`الرصيد ${code(c)}: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'}`);
     }
     all.sort((a, b) => b.r.at - a.r.at || b.i - a.i);
-    L.push('', '*كل العمليات بالتاريخ (الأحدث أولاً)*');
-    for (const { r, c, bal } of all) L.push(`• ${dateTime(r.at).slice(5)} ${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)} ← الرصيد ${(bal < 0 ? '−' : '') + money(Math.abs(bal))} ${code(c)}`);
+    const ac = addCum(all, (x) => x.r.at, (x) => x.r.credit - x.r.debit);
+    L.push('', `*كل العمليات بالتاريخ (الأحدث أولاً) — الرصيد التراكمي ب${curName(ac)}*`);
+    for (const x of all) { const { r, c } = x; L.push(`• ${dateTime(r.at).slice(5)} ${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)} ← الرصيد ${cumTxt(x, ac)}`); }
     return L.join('\n');
   }
   for (const c in st) {

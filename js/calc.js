@@ -180,7 +180,7 @@ export function compute(trip) {
         const sh = sharesOf(trip, op);
         if (op.mode === 'later') pending.push(op);
         for (const p of partsOf(trip, op)) {
-          const [mc, mv] = op.paidBy ? [op.currency, p.cents] : conv(op.currency, p.cents);
+          const [mc, mv] = [op.currency, p.cents];
           M(p.id, mc)[p.key] += mv;
         }
         if (op.paidBy) {
@@ -349,7 +349,7 @@ export function statement(trip, id) {
         if (p.id !== id) continue;
         const tag = custom ? (p.key === 'shared' ? 'نصيبه من المشترك' : 'خاص به') : n > 1 ? `نصيبه من ${n}` : 'شخصي';
         const note = (op.notes || {})[p.key === 'shared' ? '__common' : id];
-        const [mc, mv, orig] = op.paidBy ? [op.currency, p.cents, ''] : conv(op.currency, p.cents);
+        const [mc, mv, orig] = [op.currency, p.cents, ""];
         add(mc, op.at, ...pick(note, desc, [tag, orig].filter(Boolean).join(' · ')), mv, 0);
       }
       if (op.paidBy === id) add(op.currency, op.at, desc, 'دفعه من جيبه', 0, toC(op.amount));
