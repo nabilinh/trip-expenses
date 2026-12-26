@@ -2598,6 +2598,8 @@ function stmtSpec(id) {
   }
   return spec;
 }
+// آخر نص الحركة: الخلاصة مرة أخرى في الأسفل، وبلا أسطر فارغة مكررة
+const stEnd = (L, sm) => isoT([...L, '━━━━━━━━━━', `*${sm.text}*`].join('\n').replace(/\n{3,}/g, '\n\n'));
 function statementText(id) {
   const st = statement(T(), id);
   const sm = memberSummary(compute(T()), id);
@@ -2611,7 +2613,7 @@ function statementText(id) {
       L.push(waCard(r.title, [r.carry ? '' : dateTime(r.at).slice(5), r.sub].filter(Boolean).join(' · '), `${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(u.acct)}`, `${bal < 0 ? '−' : ''}${money(Math.abs(bal))} ${code(u.acct)}`));
     }
     if (u.missing.length) L.push(`لم تُرحَّل (بلا سعر): ${u.missing.join('، ')}`);
-    return isoT(L.join('\n'));
+    return stEnd(L, sm);
   }
   if (sm.rest.length) L.push(`لم تُحسب في الخلاصة: ${sm.rest.join('، ')}`);
   if (byDate()) {
@@ -2626,7 +2628,7 @@ function statementText(id) {
     const ac = addCum(all, (x) => x.r.at, (x) => x.r.credit - x.r.debit);
     L.push('', '━━━━━━━━━━', `*كل العمليات بالتاريخ (الأحدث أولاً)*`, `_الرصيد تراكمي ب${curName(ac)}_`, '');
     for (const x of all) { const { r, c } = x; L.push(waCard(r.title, [dateTime(r.at).slice(5), r.sub].filter(Boolean).join(' · '), `${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)}`, cumTxt(x, ac))); }
-    return isoT(L.join('\n'));
+    return stEnd(L, sm);
   }
   for (const c in st) {
     let bal = 0;
@@ -2637,7 +2639,7 @@ function statementText(id) {
     }
     L.push('', '━━━━━━━━━━', `*${flag(c)} ب${curName(c)}* — ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'} ${code(c)}`, '_الأحدث أولاً_', '', ...cards.reverse());
   }
-  return isoT(L.join('\n'));
+  return stEnd(L, sm);
 }
 
 // الضغط المطوّل (ونقرة عادية) على اسم فرد في أي جدول أو قائمة
