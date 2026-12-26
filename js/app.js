@@ -378,7 +378,8 @@ function costHtml(r) {
     </tbody><tfoot><tr><td>المجموع</td><td class="num">${money(S1.shared)}</td><td class="num">${money(S1.own)}</td><td class="num"><b>${money(S1.total)}</b></td></tr></tfoot></table>
     ${miss.length ? `<p class="mc-miss">لم تُحسب (بلا سعر): ${miss.map((x) => `${esc(x.m.name)} ${esc(missText(x.miss))}`).join(' · ')}</p>` : ''}
     ${pend.length ? `<p class="hint">مصاريف لم تُقسَّم بعد (لا تُنسب لأحد حتى تقسّمها): ${esc(missText(pendT))}</p>` : ''}
-    <p class="hint">اضغط اسم فرد لترى مصاريفه واحداً واحداً.</p></details>`;
+    <p class="hint">اضغط اسم فرد لترى مصاريفه واحداً واحداً.</p>
+    ${costBtns('__all')}</details>`;
 }
 // حركة الخزنة لعملة واحدة: كل ما دخل وخرج من النقد في يدي، والرصيد بعد كل عملية (للقراءة فقط)
 function cashMoves(c) {
@@ -772,6 +773,7 @@ function openSimpleItems(id, c, f) {
 function cardSpec(id, c) {
   if (id === '__cash') return cashSpec(c);
   if (id === '__trust') return trustSpec(c);
+  if (id === '__cost') return costSpec(c);
   const r = compute(T());
   const t = T();
   const unit = (x) => curName(x).replace(/^ال/, '');
@@ -888,7 +890,7 @@ function drawCard(spec, k = 1) {
         // التسمية يميناً والرقم بعدها باتجاه يسار←يمين حتى لا تنقلب الإشارة
         const kv = (lab, val, Y, size, color, wt) => { x.font = `${wt} ${size}px ${FF}`; const lw = x.measureText(lab + ' ').width; txt(lab, W - P - 8, Y, size, C.ink, wt); x.font = `${wt} ${size}px ${FF}`; const m = String(val).match(/^([−+-]?)(.*)$/); const vw = x.measureText(m[2]).width; txt(m[2], W - P - 8 - lw - vw, Y, size, color, wt, 'left', 'ltr'); if (m[1]) { const sw = x.measureText(m[1]).width; txt(m[1], W - P - 8 - lw - vw - sw - 2, Y, size, color, wt, 'left', 'ltr'); } };
         kv('المبلغ:', String(r.value), yy, 36, C[r.color] || C.ink, 800);
-        kv('الرصيد:', String(r.bal), yy + 46, 30, C.ink, 600);
+        kv((r.balLab || 'الرصيد') + ':', String(r.bal), yy + 46, 30, C.ink, 600);
         y += r._h;
         breaks.push(y);
       }
@@ -972,14 +974,14 @@ function downloadBlob(name, blob) {
 async function savePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
+  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
   toast('حُفظ في «التنزيلات»');
 }
 // فتح ملف PDF مباشرة في قارئ الهاتف بلا مشاركة
 async function openPdf(id, c) {
   toast('يُفتح ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
+  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
   const url = URL.createObjectURL(file);
   const w = window.open(url, '_blank');
   if (!w) downloadBlob(file.name, file);
@@ -996,7 +998,7 @@ function viewCard(id, c) {
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
+  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
 }
 async function shareImage(id, c) {
   const cv = drawCard(cardSpec(id, c), 2);
@@ -1264,6 +1266,38 @@ function simpleText(id, c) {
   return isoT(out.join('\n'));
 }
 
+// تكلفة الرحلة للنسخ وPDF: فرد واحد (مصاريفه بطاقات والمجموع التراكمي بالدينار)، أو كل الأفراد ('__all')
+const COST_TAG = { shared: 'نصيبه من المشترك (الكل)', some: 'خاص — مع ', personal: 'خاص به وحده', cash: 'خاص — نقد' };
+function costData(id) {
+  const r = compute(T()), acct = r.pot.acct;
+  if (id === '__all') {
+    const tb = costTable(r);
+    const tot = tb.reduce((a, x) => a + x.total, 0);
+    return { head: 'تكلفة الرحلة على كل فرد', total: `تكلفة الرحلة كلها: ${money(tot)} ${code(acct)}`,
+      rows: tb.map((x) => ({ title: x.m.name, info: `مشترك ${money(x.shared)} · خاص ${money(x.own)}${Object.keys(x.miss).length ? ' · لم يُحسب: ' + missText(x.miss) : ''}`, amt: `${money(x.total)} ${code(acct)}`, bal: '', v: -1 })) };
+  }
+  const rows = costRows(r, id);
+  const x = costTable(r).find((y) => y.m.id === id) || { shared: 0, own: 0, total: 0, miss: {} };
+  let cum = 0; const cums = [];
+  for (const w of [...rows].reverse()) { if (w.d != null) cum += w.d; cums.unshift(cum); }
+  return { head: `تكلفة الرحلة على ${nameOf(id)}`, total: `المجموع: ${money(x.total)} ${code(acct)} · المشترك ${money(x.shared)} · الخاص ${money(x.own)}`,
+    rows: rows.map((w, i) => ({ title: w.title, info: [dateTime(w.op.at).slice(5), COST_TAG[w.key] + (w.key === 'some' ? stripTags(w.with) : '')].join(' · '),
+      amt: `${money(w.v)} ${code(w.c)}${w.c !== acct ? ` = ${w.d == null ? 'بلا سعر' : money(w.d) + ' ' + code(acct)}` : ''}`, bal: `${money(cums[i])} ${code(acct)}`, v: -1 })) };
+}
+function costText(id) {
+  const d = costData(id);
+  const L = [`🧮 ${d.head} — ${T().name}`, `حتى ${dateTime(Date.now())}`, `*${d.total}*`, id === '__all' ? '' : '_الأحدث أولاً · المجموع تراكمي بالدينار_', ''];
+  for (const x of d.rows) L.push(waCard(x.title, x.info, x.amt, x.bal, 'المجموع حتى هنا'));
+  return isoT(L.join('\n'));
+}
+function costSpec(id) {
+  const d = costData(id);
+  return { title: 'تكلفة الرحلة', sub: `${T().name} · ${dateTime(Date.now())}`, badge: id === '__all' ? 'كل الأفراد' : nameOf(id), total: null, notes: [d.total],
+    sections: [{ head: id === '__all' ? d.head : `${d.head} — الأحدث أولاً`, headVal: '', headColor: '', rows: d.rows.map((x) => ({ label: x.title, sub: x.info, value: x.amt, color: 'neg', bal: x.bal || ' ', balLab: x.bal ? 'المجموع حتى هنا' : ' ' })) }] };
+}
+const costBtns = (id) => `<div class="actions three"><button class="btn primary" data-act="costCopy" data-c="${esc(id)}">نسخ (واتساب)</button>
+    <button class="btn" data-act="viewCard" data-id="__cost" data-c="${esc(id)}">👁️ فتح PDF</button>
+    <button class="btn" data-act="savePdf" data-id="__cost" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>`;
 function openCost(id) {
   if (!shown()) return;
   const r = compute(T());
@@ -1288,6 +1322,7 @@ function openCost(id) {
       return `<div class="st-head"><span>ب${esc(curName(c))} ${cur(c)}</span><b><bdi>${money(sv)} ${esc(code(c))}</bdi>${c !== r.pot.acct && sd != null ? ` <span class="sub">= ${money(sd)} دينار</span>` : ''}</b></div>
       <ul class="list">${ws.map(li).join('')}</ul>`;
     }).join('') : `<ul class="list">${rows.map(li).join('')}</ul>`}
+    ${costBtns(id)}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
@@ -2285,6 +2320,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'shareImg') shareImage(mid, b.dataset.c);
   if (b.dataset.act === 'sharePdf') sharePdf(mid, b.dataset.c);
   if (b.dataset.act === 'savePdf') savePdf(mid, b.dataset.c);
+  if (b.dataset.act === 'costCopy') copyText(costText(b.dataset.c)).then((ok) => toast(ok ? 'نُسخت تكلفة الرحلة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'trustCopy') copyText(trustText(b.dataset.c)).then((ok) => toast(ok ? 'نُسخت حركة الأمانة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'cashCopy') copyText(cashText(b.dataset.c)).then((ok) => toast(ok ? 'نُسخت حركة الخزنة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'viewCard') openPdf(mid, b.dataset.c);
@@ -2372,7 +2408,7 @@ function submitCount() {
 const AMT_RE = /[−+-]?\d[\d,.]*(?:\s|&nbsp;)+(?:[\u{1F1E6}-\u{1F1FF}]{2}\s*)?[A-Z]{3}\b/gu;
 // نص واتساب: كل عملية «بطاقة» من أسطر قصيرة، والمبلغ مع رمزه معزول حتى لا ينقلب
 const isoT = (t) => String(t).replace(/[\u2066-\u2069]/g, '').replace(AMT_RE, (a) => '\u2066' + a + '\u2069');
-const waCard = (title, info, amt, bal) => [`▫️ *${title}*`, info, `المبلغ: ${amt}`, bal ? `الرصيد: ${bal}` : '', ''].filter((x, i, A) => x || i === A.length - 1).join('\n');
+const waCard = (title, info, amt, bal, bl = 'الرصيد') => [`▫️ *${title}*`, info, `المبلغ: ${amt}`, bal ? `${bl}: ${bal}` : '', ''].filter((x, i, A) => x || i === A.length - 1).join('\n');
 const isoHtml = (h) => String(h).replace(/>([^<]+)</g, (m, t) => '>' + t.replace(AMT_RE, (a) => `<bdi dir="ltr">${a}</bdi>`) + '<');
 function showPanel(html) {
   html = isoHtml(html);
@@ -2774,6 +2810,9 @@ main.addEventListener('click', async (e) => {
     case 'askSettle': openSettle(id, b.dataset.c); return;
     case 'pocket': openPocket(id, b.dataset.c, b.dataset.m); return;
     case 'unify': openUnify(); return;
+    case 'costCopy': copyText(costText(b.dataset.c)).then((ok) => toast(ok ? 'نُسخت تكلفة الرحلة' : 'تعذّر النسخ')); return;
+    case 'viewCard': openPdf(id, b.dataset.c); return;
+    case 'savePdf': savePdf(id, b.dataset.c); return;
     case 'doUnify': doUnify(false); return;
     case 'undoUnify': doUnify(true); return;
     case 'repeatOp': { const o = t.ops.find((x) => x.id === id); if (o) openSheet('expense', o, { copy: true }); return; }
