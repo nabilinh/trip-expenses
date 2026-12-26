@@ -296,7 +296,7 @@ function viewHome() {
     ${pending.length ? `<button type="button" class="btn wide" data-act="hTab" data-h="cash">أمانات لم تُسلَّم (${pending.length}) ‹</button>` : ''}
     ${t.ops.length ? `<div class="actions three"><button class="btn" data-act="copy">نسخ الملخص (واتساب)</button>
       <button class="btn" data-act="viewCard" data-id="__sum">👁️ فتح PDF</button>
-      <button class="btn" data-act="savePdf" data-id="__sum">⬇️ حفظ PDF</button></div>` : ''}`;
+      <button class="btn" data-act="savePdf" data-id="__sum">⬇️ حفظ PDF</button></div>${imgBtn('__sum')}` : ''}`;
   return bar + body;
 }
 
@@ -461,7 +461,7 @@ function cashSpec(c) {
 }
 const cashBtns = (c) => `<div class="actions three"><button class="btn primary" data-act="cashCopy" data-c="${esc(c)}">نسخ (واتساب)</button>
     <button class="btn" data-act="viewCard" data-id="__cash" data-c="${esc(c)}">👁️ فتح PDF</button>
-    <button class="btn" data-act="savePdf" data-id="__cash" data-c="${esc(c)}">⬇️ حفظ PDF</button></div>`;
+    <button class="btn" data-act="savePdf" data-id="__cash" data-c="${esc(c)}">⬇️ حفظ PDF</button></div>${imgBtn('__cash', c)}`;
 function openCashStmt(c) {
   const all = localStorage.getItem('cashAll') === '1';
   const chips = `<div class="chips"><button class="chip" data-act="cashAll" data-c="${esc(c)}" data-v="0" aria-pressed="${!all}">${cur(c)} وحدها</button>
@@ -555,7 +555,7 @@ function trustSpec(id) {
 }
 const trustBtns = (id) => `<div class="actions three"><button class="btn primary" data-act="trustCopy" data-c="${esc(id)}">نسخ (واتساب)</button>
     <button class="btn" data-act="viewCard" data-id="__trust" data-c="${esc(id)}">👁️ فتح PDF</button>
-    <button class="btn" data-act="savePdf" data-id="__trust" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>`;
+    <button class="btn" data-act="savePdf" data-id="__trust" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>${imgBtn('__trust', id)}`;
 function openTrustAll(id) {
   const t = T(), r = compute(t);
   const list = [];
@@ -979,14 +979,14 @@ function downloadBlob(name, blob) {
 async function savePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : id === '__sum' ? 'ملخص-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
+  downloadBlob(cardName(id, c, 'pdf'), blob);
   toast('حُفظ في «التنزيلات»');
 }
 // فتح ملف PDF مباشرة في قارئ الهاتف بلا مشاركة
 async function openPdf(id, c) {
   toast('يُفتح ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : id === '__sum' ? 'ملخص-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
+  const file = new File([blob], cardName(id, c, 'pdf'), { type: 'application/pdf' });
   const url = URL.createObjectURL(file);
   const w = window.open(url, '_blank');
   if (!w) downloadBlob(file.name, file);
@@ -1003,12 +1003,17 @@ function viewCard(id, c) {
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : id === '__sum' ? 'ملخص-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
+  await saveFile(cardName(id, c, 'pdf'), blob, 'application/pdf');
 }
+function cardName(id, c, ext) {
+  const b = { __cash: 'حركة-الخزنة', __trust: 'حركة-الأمانة', __cost: 'تكلفة-الرحلة', __ops: 'العمليات', __sum: 'ملخص-الرحلة' }[id] || (id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : 'حساب-' + nameOf(id));
+  return `${b}-${today()}.${ext}`;
+}
+const imgBtn = (id, c) => `<button class="btn sm dlink" data-act="shareImg" data-id="${esc(id)}"${c != null ? ` data-c="${esc(c)}"` : ''}>🖼️ مشاركة صورة</button>`;
 async function shareImage(id, c) {
   const cv = drawCard(cardSpec(id, c), 2);
   const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
-  await saveFile(`حساب-${nameOf(id)}-${today()}.png`, blob, 'image/png');
+  await saveFile(cardName(id, c, 'png'), blob, 'image/png');
 }
 
 // كشف بالعملات الأصلية: كل عملية بعملتها كما حدثت، بلا سعر ولا تحويل (للشرح؛ الحساب الرسمي بالدينار)
@@ -1315,7 +1320,7 @@ function costSpec(id) {
 }
 const costBtns = (id) => `<div class="actions three"><button class="btn primary" data-act="costCopy" data-c="${esc(id)}">نسخ (واتساب)</button>
     <button class="btn" data-act="viewCard" data-id="__cost" data-c="${esc(id)}">👁️ فتح PDF</button>
-    <button class="btn" data-act="savePdf" data-id="__cost" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>`;
+    <button class="btn" data-act="savePdf" data-id="__cost" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>${imgBtn('__cost', id)}`;
 function openCost(id) {
   if (!shown()) return;
   const r = compute(T());
@@ -1734,7 +1739,7 @@ function opsListHtml() {
   if (!ops.length) return head + '<div class="empty">لا نتائج.</div>';
   head += `<div class="actions three"><button class="btn" data-act="opsCopy">نسخ (واتساب)</button>
     <button class="btn" data-act="viewCard" data-id="__ops">👁️ فتح PDF</button>
-    <button class="btn" data-act="savePdf" data-id="__ops">⬇️ حفظ PDF</button></div>`;
+    <button class="btn" data-act="savePdf" data-id="__ops">⬇️ حفظ PDF</button></div>${imgBtn('__ops')}`;
   const item = (op) => {
     const l = opLine(op, r);
     const isOpen = S.open === op.id;
@@ -2555,7 +2560,7 @@ function openStatement(id, unified = S.stU) {
       <button class="chip" data-act="stByDate" data-id="${esc(id)}" data-v="1" aria-pressed="${localStorage.getItem('stByDate') === '1'}">بالتاريخ (كل العملات)</button></div>`}
     <p class="hint">${S.stU ? 'حركة واحدة بالدينار: العملات الأخرى مرحّلة في أعلاها (آخر الحركة) بسعرها. اضغط الخلاصة لعرض كل عملة وحدها.' : (localStorage.getItem('stByDate') === '1' ? 'كل العمليات بكل العملات، الأحدث أولاً، وكل مبلغ بعملته ورصيد تلك العملة بعده. «+» له، «−» عليه.' : 'لكل عملة حركتها، الأحدث أولاً. «+» له، «−» عليه. اضغط الخلاصة لعرض الحركة كلها بالدينار.')}</p>${body}
     <div class="actions"><button class="btn" data-act="viewCard" data-id="__stmt" data-c="${esc(id)}">👁️ فتح PDF</button>
-      <button class="btn" data-act="savePdf" data-id="__stmt" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>
+      <button class="btn" data-act="savePdf" data-id="__stmt" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>${imgBtn('__stmt', id)}
     <div class="bar"><button class="btn primary" data-act="mCopy" data-id="${esc(id)}">نسخ الحركة (واتساب)</button>
     <button class="btn" data-act="mMenu" data-id="${esc(id)}">رجوع</button></div>`);
 }
@@ -2936,6 +2941,7 @@ main.addEventListener('click', async (e) => {
     case 'opsCopy': copyText(opsText()).then((ok) => toast(ok ? 'نُسخت العمليات' : 'تعذّر النسخ')); return;
     case 'costCopy': copyText(costText(b.dataset.c)).then((ok) => toast(ok ? 'نُسخت تكلفة الرحلة' : 'تعذّر النسخ')); return;
     case 'viewCard': openPdf(id, b.dataset.c); return;
+    case 'shareImg': shareImage(id, b.dataset.c); return;
     case 'savePdf': savePdf(id, b.dataset.c); return;
     case 'doUnify': doUnify(false); return;
     case 'undoUnify': doUnify(true); return;
