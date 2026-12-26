@@ -2537,8 +2537,8 @@ function summaryText() {
   const ctb = costTable(r);
   if (ctb.length) {
     L.push('', '🧮 تكلفة الرحلة على كل فرد (بالدينار):');
-    for (const x of ctb) L.push(`${x.m.name}: ${money(x.total)} (مشترك ${money(x.shared)}، خاص ${money(x.own)})${Object.keys(x.miss).length ? ' + ' + missText(x.miss) : ''}`);
-    L.push(`المجموع: ${money(ctb.reduce((a, x) => a + x.total, 0))}`);
+    for (const x of ctb) L.push(`${x.m.name}: ${money(x.total)} ${code(r.pot.acct)} (مشترك ${money(x.shared)}، خاص ${money(x.own)})${Object.keys(x.miss).length ? ' + ' + missText(x.miss) : ''}`);
+    L.push(`المجموع: ${money(ctb.reduce((a, x) => a + x.total, 0))} ${code(r.pot.acct)}`);
   }
   L.push('', '👥 حساب الأفراد:');
   for (const m of t.members) {
@@ -2547,7 +2547,7 @@ function summaryText() {
     L.push(`*${m.name}* — ${memberSummary(r, m.id).text}`);
     for (const [c, x] of cs) {
       const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
-      L.push(`  ب${curName(c)}: ${bal} (${memberLines(x, false).map(([k, v]) => `${k} ${v > 0 ? '+' : '−'}${money(Math.abs(v))}`).join('، ')})`);
+      L.push(`  ${flag(c)} ب${curName(c)}: ${bal}${x.balance ? ' ' + code(c) : ''} (${memberLines(x, false).map(([k, v]) => `${k} ${v > 0 ? '+' : '−'}${money(Math.abs(v))}`).join('، ')})`);
     }
     // ما أخذه نقداً بعملة وخُصم من رصيده بعملة أخرى: يُذكر صراحة حتى لا يظن الفرد أن التحويل خاطئ
     for (const o of t.ops) if (o.type === 'payout' && o.to === m.id && o.purpose !== 'advance' && o.dCur && o.dCur !== o.currency)
