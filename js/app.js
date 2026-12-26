@@ -294,7 +294,9 @@ function viewHome() {
   else if (h === 'cats') body = open(catsHtml());
   else body = `${actions1}${treasuryCard(r)}${membersCard(r)}${crossPayouts(T(), r).length ? `<button type="button" class="btn wide" data-act="unify">⚠️ ${crossPayouts(T(), r).length} مبلغ أُخذ بعملة وخُصم بأخرى — توحيد ‹</button>` : ''}${actions}${empty}${pendingSplit}
     ${pending.length ? `<button type="button" class="btn wide" data-act="hTab" data-h="cash">أمانات لم تُسلَّم (${pending.length}) ‹</button>` : ''}
-    ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
+    ${t.ops.length ? `<div class="actions three"><button class="btn" data-act="copy">نسخ الملخص (واتساب)</button>
+      <button class="btn" data-act="viewCard" data-id="__sum">👁️ فتح PDF</button>
+      <button class="btn" data-act="savePdf" data-id="__sum">⬇️ حفظ PDF</button></div>` : ''}`;
   return bar + body;
 }
 
@@ -776,6 +778,7 @@ function cardSpec(id, c) {
   if (id === '__cost') return costSpec(c);
   if (id === '__ops') return opsSpec();
   if (id === '__stmt') return stmtSpec(c);
+  if (id === '__sum') return summarySpec();
   const r = compute(T());
   const t = T();
   const unit = (x) => curName(x).replace(/^ال/, '');
@@ -839,7 +842,7 @@ function drawCard(spec, k = 1) {
     return out;
   };
   for (const s of spec.sections) {
-    s._cards = s.rows.some((r) => r.bal); // حركة: كل عملية بطاقة مستقلة (العنوان، التفصيل، المبلغ، الرصيد)
+    s._cards = s.cards || s.rows.some((r) => r.bal); // حركة: كل عملية بطاقة مستقلة (العنوان، التفصيل، المبلغ، الرصيد)
     if (s._cards) for (const r of s.rows) {
       r._L = wrap(r.label, 38, 700, W - 2 * P - 16);
       r._S = r.sub ? wrap(r.sub, 27, 400, W - 2 * P - 16) : [];
@@ -891,7 +894,7 @@ function drawCard(spec, k = 1) {
         yy += 16;
         // التسمية يميناً والرقم بعدها باتجاه يسار←يمين حتى لا تنقلب الإشارة
         const kv = (lab, val, Y, size, color, wt) => { x.font = `${wt} ${size}px ${FF}`; const lw = x.measureText(lab + ' ').width; txt(lab, W - P - 8, Y, size, C.ink, wt); x.font = `${wt} ${size}px ${FF}`; const m = String(val).match(/^([−+-]?)(.*)$/); const vw = x.measureText(m[2]).width; txt(m[2], W - P - 8 - lw - vw, Y, size, color, wt, 'left', 'ltr'); if (m[1]) { const sw = x.measureText(m[1]).width; txt(m[1], W - P - 8 - lw - vw - sw - 2, Y, size, color, wt, 'left', 'ltr'); } };
-        kv('المبلغ:', String(r.value), yy, 36, C[r.color] || C.ink, 800);
+        kv((r.valLab || 'المبلغ') + ':', String(r.value), yy, 36, C[r.color] || C.ink, 800);
         if (String(r.bal || '').trim()) kv((r.balLab || 'الرصيد') + ':', String(r.bal), yy + 46, 30, C.ink, 600);
         y += r._h;
         breaks.push(y);
@@ -976,14 +979,14 @@ function downloadBlob(name, blob) {
 async function savePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
+  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : id === '__sum' ? 'ملخص-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
   toast('حُفظ في «التنزيلات»');
 }
 // فتح ملف PDF مباشرة في قارئ الهاتف بلا مشاركة
 async function openPdf(id, c) {
   toast('يُفتح ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
+  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : id === '__sum' ? 'ملخص-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
   const url = URL.createObjectURL(file);
   const w = window.open(url, '_blank');
   if (!w) downloadBlob(file.name, file);
@@ -1000,7 +1003,7 @@ function viewCard(id, c) {
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
+  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : id === '__stmt' ? 'حركة-حساب-' + nameOf(c) : id === '__sum' ? 'ملخص-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
 }
 async function shareImage(id, c) {
   const cv = drawCard(cardSpec(id, c), 2);
@@ -2750,6 +2753,48 @@ sheetEl.addEventListener('submit', (e) => { e.preventDefault(); if (S.sheet?.typ
 window.addEventListener('popstate', () => closeSheet(true));
 
 // ---------- الملخص والتصدير ----------
+// ملخص الرحلة كملف PDF بالبطاقات (نفس أقسام ملخص واتساب)
+function summarySpec() {
+  const t = T(), r = compute(t), acct = r.pot.acct;
+  const sg = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + money(Math.abs(v));
+  const spec = { title: t.name, sub: `ملخص الرحلة · ${dateTime(Date.now())}`, badge: 'الملخص', sections: [], total: null, notes: [] };
+  spec.sections.push({ head: '💰 في يدي (الخزنة)', cards: true, rows: r.used.map((c) => { const x = r.cash[c], sp = x.spent + (x.advSpent || 0);
+    return { label: `${flag(c)} ${curName(c)}`, sub: [x.received ? `مستلم ${sg(x.received)}` : '', sp ? `مصروف ${sg(-sp)}` : '', x.exIn || x.exOut ? `صرف عملة ${sg(x.exIn - x.exOut)}` : '', x.trust ? `منها أمانات ${money(x.trust)}` : ''].filter(Boolean).join(' · '),
+      value: `${money(x.total)} ${code(c)}`, valLab: 'الرصيد', color: '' }; }) });
+  if (t.ops.some((o) => o.type === 'expense' && o.cat))
+    spec.sections.push({ head: '📊 المصاريف حسب التصنيف', cards: true, rows: catTotals().map(({ c, rows }) => ({ label: code(c), sub: rows.map(([k, v]) => `${k} ${money(v)}`).join(' · '), value: `${money(rows.reduce((a, [, v]) => a + v, 0))} ${code(c)}`, valLab: 'المجموع', color: 'neg' })) });
+  if (shown()) {
+    const ctb = costTable(r);
+    if (ctb.length) spec.sections.push({ head: '🧮 تكلفة الرحلة على كل فرد', headVal: `${money(ctb.reduce((a, x) => a + x.total, 0))} ${code(acct)}`, headColor: 'neg', cards: true,
+      rows: ctb.map((x) => ({ label: x.m.name, sub: `نصيبه المشترك ${money(x.shared)} · الخاص ${money(x.own)}${Object.keys(x.miss).length ? ' · لم يُحسب: ' + missText(x.miss) : ''}`, value: `${money(x.total)} ${code(acct)}`, valLab: 'المجموع', color: 'neg' })) });
+    const mrows = [];
+    for (const m of t.members) {
+      const cs = Object.entries(r.mem[m.id] || {});
+      if (!cs.length) continue;
+      const sm = memberSummary(r, m.id);
+      mrows.push({ label: m.name, sub: cs.map(([c, x]) => `${flag(c)} ${x.balance > 0 ? 'له ' + money(x.balance) : x.balance < 0 ? 'عليه ' + money(-x.balance) : 'صفر'}${x.balance ? ' ' + code(c) : ''}`).join(' · '),
+        value: sm.text.replace(/^الخلاصة:\s*/, ''), valLab: 'الخلاصة', color: sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : '' });
+    }
+    if (mrows.length) spec.sections.push({ head: '👥 حساب الأفراد', cards: true, rows: mrows });
+    for (const payer of t.members) {
+      if (!r.paid[payer.id]) continue;
+      for (const c of [...new Set(t.ops.filter((o) => o.type === 'expense' && o.paidBy === payer.id).map((o) => o.currency))]) {
+        const d = pocketData(payer.id, c);
+        if (!d.all) continue;
+        spec.sections.push({ head: `💳 ما دفعه ${payer.name} من جيبه (${code(c)})`, cards: true, rows: [{ label: `دفع من جيبه كله ${money(d.all)} · منها نصيبه ${money(d.own)}`,
+          sub: [...d.others.map((x) => `${x.m.name} ${money(x.v)}${x.s ? ` (سُوّي ${money(x.s)})` : ''}`), d.settled ? `سُوّي منه ${money(d.settled)}` : ''].filter(Boolean).join(' · '),
+          value: `${money(d.onOthers - (d.settled || 0))} ${code(c)}`, valLab: d.settled ? 'الباقي على غيره' : 'على غيره', color: 'pos' }] });
+      }
+    }
+  }
+  const adv = [];
+  for (const m of t.members) for (const c in r.adv[m.id] || {}) if (r.adv[m.id][c]) adv.push({ label: m.name, sub: '', value: `${money(r.adv[m.id][c])} ${code(c)}`, valLab: 'العُهدة', color: '' });
+  if (adv.length) spec.sections.push({ head: '👛 عُهَد عند الأفراد', cards: true, rows: adv });
+  if (r.pending.length) spec.sections.push({ head: '⏳ لم تُقسَّم بعد', cards: true, rows: r.pending.map((op) => ({ label: op.desc || 'مصروف', sub: dateTime(op.at).slice(5), value: `${money(toC(op.amount))} ${code(op.currency)}`, color: 'neg' })) });
+  const pend = Object.values(r.trusts).filter((x) => x.remaining > 0);
+  if (pend.length) spec.sections.push({ head: '📦 أمانات لم تُسلَّم', cards: true, rows: pend.map((x) => ({ label: `من ${x.op.from || '—'} إلى ${x.op.to || '—'}`, sub: x.op.note || '', value: `${money(x.remaining)} ${code(x.op.currency)}`, valLab: 'الباقي', color: '' })) });
+  return spec;
+}
 function summaryText() {
   const t = T();
   const r = compute(t);
