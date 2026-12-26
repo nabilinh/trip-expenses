@@ -785,12 +785,12 @@ function cardSpec(id, c) {
     for (const x of origData(id)) {
       spec.sections.push({ head: `ب${curName(x.c)} (${code(x.c)})`, headVal: x.net ? `${x.net > 0 ? 'لك' : 'عليك'} ${money(Math.abs(x.net))}` : 'صفر', headColor: x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : '',
         rows: origRows(x).map(([k, v]) => ({ label: k, value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
-      if (!byDate()) spec.sections.push({ head: `العمليات ب${curName(x.c)} — الأحدث أولاً`, headVal: 'الرصيد ↓', headColor: '',
-        rows: origOps(x, id).map((e) => ({ label: e.title, sub: [dateTime(e.op.at).slice(5), e.what, e.det].filter(Boolean).join(' · '), value: (e.v < 0 ? '−' : '+') + money(Math.abs(e.v)), color: e.v < 0 ? 'neg' : 'pos', bal: money(e.bal) })) });
+      if (!byDate()) spec.sections.push({ head: `العمليات ب${curName(x.c)} — الأحدث أولاً`, headVal: '', headColor: '',
+        rows: origOps(x, id).map((e) => ({ label: e.title, sub: [dateTime(e.op.at).slice(5), e.what, e.det].filter(Boolean).join(' · '), value: `${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${code(x.c)}`, color: e.v < 0 ? 'neg' : 'pos', bal: `${e.bal < 0 ? '−' : ''}${money(Math.abs(e.bal))} ${code(x.c)}` })) });
     }
     if (byDate()) {
       const all = origAll(id, origData(id));
-      if (all.length) spec.sections.push({ head: 'كل العمليات بالتاريخ — الأحدث أولاً', headVal: 'الرصيد ↓', headColor: '',
+      if (all.length) spec.sections.push({ head: 'كل العمليات بالتاريخ — الأحدث أولاً', headVal: '', headColor: '',
         rows: all.map((e) => ({ label: e.title, sub: [dateTime(e.op.at).slice(5), e.what, e.det].filter(Boolean).join(' · '), value: `${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${code(e.c)}`, color: e.v < 0 ? 'neg' : 'pos', bal: `${e.cum < 0 ? '−' : ''}${money(Math.abs(e.cum))} ${code(all.acct)}` })) });
     }
     const sm = memberSummary(r, id);
@@ -805,12 +805,12 @@ function cardSpec(id, c) {
     const mv = movesIn(id, c);
     if (mv.length) {
       const R = (v) => Math.round(v / 10) * 10;
-      spec.sections.push({ head: `الحركة بالتفصيل (${code(c)}) — الأحدث أولاً`, headVal: 'الرصيد ↓', headColor: '', rows: mv.map((e) => {
+      spec.sections.push({ head: `الحركة بالتفصيل (${code(c)}) — الأحدث أولاً`, headVal: '', headColor: '', rows: mv.map((e) => {
         const l = opLine(e.op, r);
         const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)}`).join(' + ');
         const v = R(e.v);
         return { label: titleFor(e.op, id, r), sub: [dateTime(e.op.at).slice(5), typeTag(e.op, titleFor(e.op, id, r)), opDetail(e.op, id, o), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
-          value: v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—', color: v < 0 ? 'neg' : v > 0 ? 'pos' : '', bal: money(R(e.bal)) };
+          value: v ? `${v > 0 ? '+' : '−'}${money(Math.abs(v))} ${code(c)}` : '—', color: v < 0 ? 'neg' : v > 0 ? 'pos' : '', bal: `${R(e.bal) < 0 ? '−' : ''}${money(Math.abs(R(e.bal)))} ${code(c)}` };
       }) });
     }
     if (rateLine) spec.notes.push(rateLine);
