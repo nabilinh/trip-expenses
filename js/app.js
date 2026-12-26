@@ -292,7 +292,7 @@ function viewHome() {
   else if (h === 'mem') body = membersTables(r);
   else if (h === 'cost') body = open(costHtml(r)) || '<p class="hint">لا مصاريف بعد.</p>';
   else if (h === 'cats') body = open(catsHtml());
-  else body = `${actions1}${treasuryCard(r)}${membersCard(r)}${actions}${empty}${pendingSplit}
+  else body = `${actions1}${treasuryCard(r)}${membersCard(r)}${crossPayouts(T(), r).length ? `<button type="button" class="btn wide" data-act="unify">⚠️ ${crossPayouts(T(), r).length} مبلغ أُخذ بعملة وخُصم بأخرى — توحيد ‹</button>` : ''}${actions}${empty}${pendingSplit}
     ${pending.length ? `<button type="button" class="btn wide" data-act="hTab" data-h="cash">أمانات لم تُسلَّم (${pending.length}) ‹</button>` : ''}
     ${t.ops.length ? '<button class="btn wide" data-act="copy">نسخ الملخص (واتساب)</button>' : ''}`;
   return bar + body;
@@ -1645,6 +1645,7 @@ function viewMore() {
       <button class="btn">إضافة</button></form>
     <label class="field">العملة الافتراضية للتسجيل
       <select data-act="defCur">${opt(t.currencies, t.defaultCurrency)}</select></label>
+    ${crossPayouts(t, r).length || t.ops.some((o) => o._unify) ? `<h2>توحيد عملة الخصم</h2><button class="btn wide" data-act="unify">${crossPayouts(t, r).length ? `⚠️ ${crossPayouts(t, r).length} مبلغ أُخذ بعملة وخُصم بأخرى ‹` : 'تراجع عن التوحيد ‹'}</button>` : ''}
     <h2>أسعار الخزنة بـ ${cur(r.pot.acct)}</h2>
     <div class="rates">${t.currencies.filter((c) => c !== r.pot.acct && currencyUsed(t, c)).map((c) => r.pot.bought[c]
       ? `<div class="row"><span class="grow">${cur(c)} <span class="sub">سعر الشراء</span></span><b class="num">${+r.pot.rate[c].toFixed(2)}</b></div>`
@@ -1892,29 +1893,38 @@ function suggestDeduct(amount, c, dc) {
   else if (rate[c] && rate[dc]) v = (amount * rate[c]) / rate[dc];
   return v == null ? '' : String(Math.round(v));
 }
+// «أخذ نقد» يُخصم من عملة أخرى (بمبلغ مكتوب، أو القديم بسعر الشراء)
+function crossPayouts(t, r) {
+  return t.ops.filter((o) => o.type === 'payout' && o.purpose !== 'advance' && ((o.dCur && o.dCur !== o.currency) || (!o.dCur && !o.dv && r.pot.bought[o.currency])));
+}
+function openUnify() {
+  const t = T(), r = compute(t), list = crossPayouts(t, r).sort((a, b) => b.at - a.at);
+  const undo = t.ops.filter((o) => o._unify);
+  showPanel(`<h2>توحيد عملة الخصم</h2>
+    <p class="hint">هذه مبالغ أُعطيت نقداً بعملة وخُصمت من الرصيد بعملة أخرى. بالتوحيد يُخصم كل مبلغ من رصيد الفرد بنفس عملته، ويبقى نقدك كما هو. التحويل بين العملات يكون في الأخير بـ «تحويل رصيد».</p>
+    ${list.length ? `<ul class="list">${list.map((o) => `<li class="st"><div class="grow"><div class="st-title">${esc(nameOf(o.to))}: أخذ ${money(toC(o.amount))} ${esc(isoCode(o.currency))} نقداً</div>
+      <div class="sub">${dateTime(o.at).slice(5)} · خُصم الآن من رصيده ${o.dCur ? `${money(toC(o.dAmount))} ${esc(isoCode(o.dCur))}` : `بـ${esc(isoCode(r.pot.acct))} بسعر الشراء`} ← يصير ${money(toC(o.amount))} ${esc(isoCode(o.currency))}${o.note ? ' · ' + esc(o.note) : ''}</div></div></li>`).join('')}</ul>
+      <button class="btn primary wide" data-act="doUnify">توحيد (${list.length})</button>` : '<p class="hint">لا توجد عمليات مختلطة. ✓</p>'}
+    ${undo.length ? `<button class="btn wide" data-act="undoUnify">تراجع عن التوحيد (${undo.length})</button>` : ''}
+    <button class="btn" data-act="closeSheet">إغلاق</button>`);
+}
+async function doUnify(back) {
+  const t = T(), r = compute(t);
+  if (back) {
+    for (const o of t.ops) if (o._unify) { Object.assign(o, o._unify); delete o._unify; }
+  } else {
+    for (const o of crossPayouts(t, r)) { o._unify = { dCur: o.dCur ?? null, dAmount: o.dAmount ?? null, dv: o.dv ?? null }; o.dCur = null; o.dAmount = null; o.dv = 2; }
+  }
+  closeSheet(); await save(); toast(back ? 'رجعت العمليات كما كانت' : 'وُحّدت عملة الخصم');
+}
 function renderDeduct() {
   const box = $('#dedBox', sheetEl);
   if (!box) return;
   const [mid] = pressedVals('to'), [purpose] = pressedVals('purpose'), [c] = pressedVals('cur');
   if (!mid || purpose === 'advance' || !c) { box.innerHTML = ''; return; }
-  const op = S.sheet.op;
   const bal = compute(T()).mem[mid] || {};
-  const prev = pressedVals('dcur')[0];
-  const r0 = compute(T());
-  const legacy = op && op.to === mid && !op.dv && !op.dCur && r0.pot.rate[op.currency]; // قديم: كان يُخصم بسعر الشراء
-  let dc = prev || (op && op.to === mid ? (legacy ? r0.pot.acct : op.dCur || op.currency) : null);
-  if (!dc) {
-    const pos = Object.entries(bal).filter(([, x]) => x.balance > 0).sort((a, b) => b[1].balance - a[1].balance);
-    dc = (bal[c] && bal[c].balance > 0) || !pos.length ? c : pos[0][0];
-  }
-  const oldA = $('#dAmt', sheetEl);
-  const touched = oldA && oldA.dataset.touched && oldA.dataset.cur === dc; // مبلغ كُتب بعملة أخرى لا ينتقل إلى العملة الجديدة
-  const amount = parseAmount($('#fAmount', sheetEl).value);
-  const aVal = touched ? oldA.value : (op && op.dCur === dc && op.to === mid ? op.dAmount : suggestDeduct(amount, c, dc));
   const balTxt = Object.entries(bal).filter(([, x]) => x.balance).map(([k, x]) => `${x.balance > 0 ? 'له' : 'عليه'} ${money(Math.abs(x.balance))} ${code(k)}`).join('، ') || 'صفر';
-  box.innerHTML = `<div class="field">يُخصم من رصيده بـ<div class="chips wrap" role="radiogroup">${chips('dcur', T().currencies.map((x) => [x, code(x)]), (x) => x === dc)}</div>
-    ${dc !== c ? `<label class="crow"><span>المبلغ بـ ${esc(code(dc))}</span><input id="dAmt" data-cur="${esc(dc)}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(aVal ?? '')}" ${touched ? 'data-touched="1"' : ''}></label>` : ''}
-    <p class="hint">رصيده: ${esc(balTxt)}${dc !== c ? ' — المقترح بسعر الشراء، ويمكنك تغييره.' : ''}</p></div>`;
+  box.innerHTML = `<p class="hint">يُخصم من رصيده بنفس العملة (${esc(code(c))}). رصيده: ${esc(balTxt)}<br>التحويل بين العملات يكون في الأخير بـ «تحويل رصيد».</p>`;
 }
 // تحويل رصيد: المبلغ المضاف يُقترح بسعر الخزنة؛ ما كُتب بيدك لزوج عملات لا ينتقل إلى زوج آخر
 function cvSuggest(force) {
@@ -2060,12 +2070,6 @@ function submitSheet() {
         const [to] = pressedVals('to'), [purpose] = pressedVals('purpose');
         if (!to) return err('اختر لمن');
         data = { amount, currency, to, purpose, note: val('fNote'), dv: 2, dCur: null, dAmount: null };
-        const [dc] = pressedVals('dcur');
-        if (purpose !== 'advance' && dc && dc !== currency) {
-          const dA = parseAmount(val('dAmt'));
-          if (!(dA > 0)) return err(`اكتب ما يُخصم من رصيده بـ ${code(dc)}`);
-          Object.assign(data, { dCur: dc, dAmount: dA });
-        }
       } else if (type === 'adv_return') {
         const [from] = pressedVals('from');
         if (!from) return err('اختر من أرجعها');
@@ -2134,6 +2138,8 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mStmt') openStatement(mid);
   if (b.dataset.act === 'repeat') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', o, { copy: true }); }
   if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
+  if (b.dataset.act === 'doUnify') doUnify(false);
+  if (b.dataset.act === 'undoUnify') doUnify(true);
   if (b.dataset.act === 'deliver') openSheet('trust_out', null, { trustId: mid });
   if (b.dataset.act === 'opOpen') openOp(mid);
   if (b.dataset.act === 'opEdit') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet(o.type, o); }
@@ -2624,6 +2630,9 @@ main.addEventListener('click', async (e) => {
     case 'count': openCount(); return;
     case 'askSettle': openSettle(id, b.dataset.c); return;
     case 'pocket': openPocket(id, b.dataset.c, b.dataset.m); return;
+    case 'unify': openUnify(); return;
+    case 'doUnify': doUnify(false); return;
+    case 'undoUnify': doUnify(true); return;
     case 'repeatOp': { const o = t.ops.find((x) => x.id === id); if (o) openSheet('expense', o, { copy: true }); return; }
     case 'countFix': {
       const o = t.ops.find((x) => x.id === id);
