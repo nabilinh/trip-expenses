@@ -693,7 +693,7 @@ function openSimpleItems(id, c, f) {
     <ul class="list">${items.map((it) => { const v = toShow(it.c, it.v); const l = opLine(it.op, r);
       return `<li class="st" data-act="opOpen" data-id="${esc(it.op.id)}"><div class="grow">
       <div class="st-title">${esc(titleFor(it.op, id, r))}</div>
-      <div class="sub">${dateTime(it.op.at).slice(5)} · ${esc(TYPES[it.op.type] || '')}${it.c !== c ? ` · ${money(Math.abs(it.v))} ${code(it.c)}` : ''}</div></div>
+      <div class="sub">${dateTime(it.op.at).slice(5)} · ${esc(typeTag(it.op, titleFor(it.op, id, r)))}${it.c !== c ? ` · ${money(Math.abs(it.v))} ${code(it.c)}` : ''}</div></div>
       <div class="st-amt"><div class="num ${it.v * sign < 0 ? 'neg' : 'pos'}">${v == null ? 'بلا سعر' : money(Math.abs(v))}</div></div></li>`; }).join('')}</ul>
     <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="${esc(c)}">رجوع إلى الكشف</button></div>`);
 }
@@ -733,7 +733,7 @@ function cardSpec(id, c) {
         const l = opLine(e.op, r);
         const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)}`).join(' + ');
         const v = R(e.v);
-        return { label: titleFor(e.op, id, r), sub: [dateTime(e.op.at).slice(5), TYPES[e.op.type] || '', opDetail(e.op, id, o), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
+        return { label: titleFor(e.op, id, r), sub: [dateTime(e.op.at).slice(5), typeTag(e.op, titleFor(e.op, id, r)), opDetail(e.op, id, o), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
           value: v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—', color: v < 0 ? 'neg' : v > 0 ? 'pos' : '', bal: money(R(e.bal)) };
       }) });
     }
@@ -966,7 +966,7 @@ function openOrigItems(id, c, f) {
     <p class="sub">${items.length} عملية · الأحدث أولاً · اضغط عملية لفتحها</p>
     <ul class="list">${items.map((it) => { const l = opLine(it.op, r); const v = it.v * sign; return `<li class="st" data-act="opOpen" data-id="${esc(it.op.id)}"><div class="grow">
       <div class="st-title">${esc(titleFor(it.op, id, r))}</div>
-      <div class="sub">${dateTime(it.op.at).slice(5)} · ${esc(TYPES[it.op.type] || '')}${it.op.type === 'expense' && toC(it.op.amount) !== Math.abs(it.v) ? ` · نصيبك من ${money(toC(it.op.amount))}` : ''}</div></div>
+      <div class="sub">${dateTime(it.op.at).slice(5)} · ${esc(typeTag(it.op, titleFor(it.op, id, r)))}${it.op.type === 'expense' && toC(it.op.amount) !== Math.abs(it.v) ? ` · نصيبك من ${money(toC(it.op.amount))}` : ''}</div></div>
       <div class="st-amt"><div class="num ${it.v * (f === 'spent' || f === 'taken' ? -1 : 1) < 0 ? 'neg' : 'pos'}">${money(Math.abs(v))}</div></div></li>`; }).join('')}</ul>
     <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="__orig">رجوع إلى الكشف</button></div>`);
 }
@@ -1090,8 +1090,12 @@ function titleFor(op, id, r) {
     const ph = `أخذ ${money(toC(op.amount))} ${code(op.currency)} نقداً`;
     return op.note ? `${ph} — ${op.note}` : ph;
   }
+  if (op.type === 'receipt') return op.note ? `استلام — ${op.note}` : 'استلام';
+  if (op.type !== 'expense' && TYPES[op.type] && op.note) return `${TYPES[op.type]} — ${op.note}`;
   return op.desc || op.note || opLine(op, r).title;
 }
+// نوع العملية في السطر الثاني، إلا إذا كان العنوان يبدأ به
+const typeTag = (op, title) => { const ty = TYPES[op.type] || ''; return ty && String(title).startsWith(ty) ? '' : ty; };
 function opDetail(op, id, orig) {
   if (op.type === 'expense') {
     const t = T(), parts = partsOf(t, op), mine = parts.filter((p) => p.id === id);
@@ -1140,7 +1144,7 @@ function movesHtml(id, c) {
       const v = R(e.v);
       return `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow">
         <div class="st-title">${esc(titleFor(e.op, id, r))}</div>
-        <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(TYPES[e.op.type] || '')}</div>
+        <div class="sub">${dateTime(e.op.at).slice(5)}${typeTag(e.op, titleFor(e.op, id, r)) ? ' · ' + esc(typeTag(e.op, titleFor(e.op, id, r))) : ''}</div>
         ${(o || e.op.type === 'expense' || e.op.type === 'payout') && opDetail(e.op, id, o) ? `<div class="src">${esc(opDetail(e.op, id, o))}</div>` : ''}${e.miss.length ? `<div class="src">بلا سعر: ${esc(e.miss.join('، '))}</div>` : ''}</div>
         <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : 'sub'}">${v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—'}</div>
         <div class="sub num">${money(R(e.bal))}</div></div></li>`;
