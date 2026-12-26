@@ -774,6 +774,7 @@ function cardSpec(id, c) {
   if (id === '__cash') return cashSpec(c);
   if (id === '__trust') return trustSpec(c);
   if (id === '__cost') return costSpec(c);
+  if (id === '__ops') return opsSpec();
   const r = compute(T());
   const t = T();
   const unit = (x) => curName(x).replace(/^ال/, '');
@@ -841,7 +842,7 @@ function drawCard(spec, k = 1) {
     if (s._cards) for (const r of s.rows) {
       r._L = wrap(r.label, 38, 700, W - 2 * P - 16);
       r._S = r.sub ? wrap(r.sub, 27, 400, W - 2 * P - 16) : [];
-      r._h = 34 + r._L.length * 48 + r._S.length * 38 + 56 + 46 + 22 + 18;
+      r._h = 34 + r._L.length * 48 + r._S.length * 38 + 56 + (String(r.bal || '').trim() ? 46 : 0) + 22 + 18;
     }
   }
   for (const s of spec.sections) for (const r of s.rows) {
@@ -890,7 +891,7 @@ function drawCard(spec, k = 1) {
         // التسمية يميناً والرقم بعدها باتجاه يسار←يمين حتى لا تنقلب الإشارة
         const kv = (lab, val, Y, size, color, wt) => { x.font = `${wt} ${size}px ${FF}`; const lw = x.measureText(lab + ' ').width; txt(lab, W - P - 8, Y, size, C.ink, wt); x.font = `${wt} ${size}px ${FF}`; const m = String(val).match(/^([−+-]?)(.*)$/); const vw = x.measureText(m[2]).width; txt(m[2], W - P - 8 - lw - vw, Y, size, color, wt, 'left', 'ltr'); if (m[1]) { const sw = x.measureText(m[1]).width; txt(m[1], W - P - 8 - lw - vw - sw - 2, Y, size, color, wt, 'left', 'ltr'); } };
         kv('المبلغ:', String(r.value), yy, 36, C[r.color] || C.ink, 800);
-        kv((r.balLab || 'الرصيد') + ':', String(r.bal), yy + 46, 30, C.ink, 600);
+        if (String(r.bal || '').trim()) kv((r.balLab || 'الرصيد') + ':', String(r.bal), yy + 46, 30, C.ink, 600);
         y += r._h;
         breaks.push(y);
       }
@@ -974,14 +975,14 @@ function downloadBlob(name, blob) {
 async function savePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
+  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
   toast('حُفظ في «التنزيلات»');
 }
 // فتح ملف PDF مباشرة في قارئ الهاتف بلا مشاركة
 async function openPdf(id, c) {
   toast('يُفتح ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
+  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
   const url = URL.createObjectURL(file);
   const w = window.open(url, '_blank');
   if (!w) downloadBlob(file.name, file);
@@ -998,7 +999,7 @@ function viewCard(id, c) {
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
+  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : id === '__cost' ? 'تكلفة-الرحلة' : id === '__ops' ? 'العمليات' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
 }
 async function shareImage(id, c) {
   const cv = drawCard(cardSpec(id, c), 2);
@@ -1675,6 +1676,30 @@ function viewOps() {
     <div id="opsList">${opsListHtml()}</div>${delBtn}`;
 }
 
+// العمليات (كما هي معروضة الآن بعد البحث والتصفية) للنسخ وPDF: كل عملية بطاقة
+function opsData() {
+  const t = T(), r = compute(t), ops = filteredOps(r);
+  const rows = ops.map((op) => {
+    const l = opLine(op, r);
+    const amt = stripTags(l.amt || '').replace(/\s+/g, ' ').trim();
+    return { title: l.raw ? stripTags(l.title) : l.title, info: [TYPES[op.type], l.raw ? stripTags(l.sub) : l.sub, dateTime(op.at).slice(5)].filter(Boolean).join(' · '), amt, cls: l.cls };
+  });
+  const tot = {};
+  for (const o of ops) if (o.type === 'expense') tot[o.currency] = (tot[o.currency] || 0) + toC(o.amount);
+  const f = S.q.trim() || filtersOn();
+  return { rows, head: f ? `نتيجة البحث/التصفية${S.q.trim() ? ` «${S.q.trim()}»` : ''}` : 'كل العمليات', total: `${ops.length} عملية${Object.keys(tot).length ? ' · المصاريف: ' + Object.entries(tot).map(([c, v]) => `${money(v)} ${code(c)}`).join(' + ') : ''}` };
+}
+function opsText() {
+  const d = opsData();
+  const L = [`📋 العمليات — ${T().name}`, `${d.head} · حتى ${dateTime(Date.now())}`, `*${d.total}*`, '_الأحدث أولاً_', ''];
+  for (const x of d.rows) L.push(waCard(x.title, x.info, x.amt, ''));
+  return isoT(L.join('\n'));
+}
+function opsSpec() {
+  const d = opsData();
+  return { title: 'العمليات', sub: `${T().name} · ${dateTime(Date.now())}`, badge: d.head === 'كل العمليات' ? '' : 'بحث/تصفية', total: null, notes: [d.total],
+    sections: [{ head: `${d.head} — الأحدث أولاً`, headVal: '', headColor: '', rows: d.rows.map((x) => ({ label: x.title, sub: x.info, value: x.amt || '—', color: x.cls === 'neg' ? 'neg' : x.cls === 'pos' ? 'pos' : '', bal: ' ', balLab: ' ' })) }] };
+}
 function opsListHtml() {
   const t = T();
   const r = compute(t);
@@ -1690,6 +1715,9 @@ function opsListHtml() {
   head = `<div class="chips"><button class="chip" data-act="opsByCur" data-v="0" aria-pressed="${!byCur}">بالتاريخ (كل العملات)</button>
     <button class="chip" data-act="opsByCur" data-v="1" aria-pressed="${byCur}">حسب العملة</button></div>` + head;
   if (!ops.length) return head + '<div class="empty">لا نتائج.</div>';
+  head += `<div class="actions three"><button class="btn" data-act="opsCopy">نسخ (واتساب)</button>
+    <button class="btn" data-act="viewCard" data-id="__ops">👁️ فتح PDF</button>
+    <button class="btn" data-act="savePdf" data-id="__ops">⬇️ حفظ PDF</button></div>`;
   const item = (op) => {
     const l = opLine(op, r);
     const isOpen = S.open === op.id;
@@ -2810,6 +2838,7 @@ main.addEventListener('click', async (e) => {
     case 'askSettle': openSettle(id, b.dataset.c); return;
     case 'pocket': openPocket(id, b.dataset.c, b.dataset.m); return;
     case 'unify': openUnify(); return;
+    case 'opsCopy': copyText(opsText()).then((ok) => toast(ok ? 'نُسخت العمليات' : 'تعذّر النسخ')); return;
     case 'costCopy': copyText(costText(b.dataset.c)).then((ok) => toast(ok ? 'نُسخت تكلفة الرحلة' : 'تعذّر النسخ')); return;
     case 'viewCard': openPdf(id, b.dataset.c); return;
     case 'savePdf': savePdf(id, b.dataset.c); return;
