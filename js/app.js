@@ -326,7 +326,7 @@ function catsHtml() {
 // لا يهم من دفع ولا هل سُوّي؛ الاستلام والنقل والتسوية والصرف والأمانات ليست تكلفة
 function costRows(r, id) {
   const t = T(), acct = r.pot.acct, rate = r.pot.rate;
-  const toA = (c, v) => (c === acct ? v : rate[c] ? Math.round((v * rate[c]) / 100) * 100 : null);
+  const toA = (c, v) => (c === acct ? v : rate[c] ? Math.round((v * rate[c]) / 10) * 10 : null);
   const shr = sharers(t);
   const idsOfOp = (op) => op.mode === 'all' ? shr : op.ids || [];
   const rows = [];
@@ -401,7 +401,10 @@ function cashMoves(c) {
         if (op.fromCurrency === c) { v -= A(op.fromAmount); title = `صرف ${money(A(op.fromAmount))} ${isoCode(c)} ← ${money(A(op.toAmount))} ${isoCode(op.toCurrency)}`; }
         if (op.toCurrency === c) { v += A(op.toAmount); title = `صرف ${money(A(op.fromAmount))} ${isoCode(op.fromCurrency)} ← ${money(A(op.toAmount))} ${isoCode(c)}`; }
         break;
-      case 'payout': if (op.currency === c) { v = -A(op.amount); title = (op.purpose === 'advance' ? 'عُهدة لـ ' : 'دفع لـ ') + nameOf(op.to); } break;
+      case 'payout': if (op.currency === c) {
+        v = -A(op.amount); title = (op.purpose === 'advance' ? 'عُهدة لـ ' : 'دفع لـ ') + nameOf(op.to);
+        if (op.dCur && op.dCur !== op.currency) note = `أخذ ${money(A(op.amount))} ${isoCode(op.currency)} نقداً · خُصم من رصيده ${money(toC(op.dAmount))} ${isoCode(op.dCur)}`;
+      } break;
       case 'adv_return': if (op.currency === c) { v = A(op.amount); title = 'إرجاع عُهدة من ' + nameOf(op.from); } break;
       case 'trust_in': if (op.currency === c) { v = A(op.amount); title = 'أمانة من ' + (op.from || '—'); } break;
       case 'trust_add': {
@@ -600,7 +603,7 @@ function simpleData(id, c) {
     }
   }
   const rc = c === acct ? 1 : rate[c];
-  const conv = (d) => Math.round(d / rc / 100) * 100; // إلى عملة العرض، أرقام صحيحة
+  const conv = (d) => Math.round(d / rc / 10) * 10; // إلى عملة العرض، أرقام صحيحة
   const ct = costTable(r).find((y) => y.m.id === id);
   const shared = ct ? ct.shared : 0;
   const out = { c, rc, acct, given: conv(k.given), spent: conv(k.spent), taken: conv(k.taken), moved: conv(k.moved), exch: conv(k.exch), shared: conv(shared), miss };
@@ -639,7 +642,7 @@ function simpleLines(id, c) {
 // مساهمة كل عملية في حساب الفرد، بنفس قواعد compute: [{op, f, c, v}] (f: given/spent/taken/moved/exch)
 function memItems(id) {
   const t = T(), r = compute(t), PI = r.pot;
-  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100] : [c, cents];
+  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 10) * 10] : [c, cents];
   const out = [];
   const push = (op, f, c, v, oc = c, ov = v) => { if (v) out.push({ op, f, c, v, oc, ov }); };
   for (const op of t.ops) {
@@ -678,7 +681,7 @@ function memItems(id) {
 function openSimpleItems(id, c, f) {
   const r = compute(T()), acct = r.pot.acct, rate = r.pot.rate;
   const rc = c === acct ? 1 : rate[c];
-  const toShow = (cc, v) => { const d = cc === acct ? v : rate[cc] ? v * rate[cc] : null; return d == null ? null : Math.round(d / rc / 100) * 100; };
+  const toShow = (cc, v) => { const d = cc === acct ? v : rate[cc] ? v * rate[cc] : null; return d == null ? null : Math.round(d / rc / 10) * 10; };
   const sign = f === 'spent' || f === 'taken' ? -1 : 1;
   const items = memItems(id).filter((x) => x.f === f).sort((a, b) => b.op.at - a.op.at);
   const row = simpleLines(id, c).L.find((y) => y[3] === f);
@@ -723,7 +726,7 @@ function cardSpec(id, c) {
     // الحركة الكاملة بعملة الكشف
     const mv = movesIn(id, c);
     if (mv.length) {
-      const R = (v) => Math.round(v / 100) * 100;
+      const R = (v) => Math.round(v / 10) * 10;
       spec.sections.push({ head: `الحركة بالتفصيل (${isoCode(c)}) — الأحدث أولاً`, headVal: 'الرصيد ↓', headColor: '', rows: mv.map((e) => {
         const l = opLine(e.op, r);
         const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${isoCode(cc)}`).join(' + ');
@@ -1109,7 +1112,7 @@ function movesHtml(id, c) {
   const rows = movesIn(id, c);
   if (!rows.length) return '';
   const r = compute(T());
-  const R = (v) => Math.round(v / 100) * 100;
+  const R = (v) => Math.round(v / 10) * 10;
   return `<div class="st-head"><span>الحركة بالتفصيل — ب${esc(curName(c))} ${cur(c)}</span></div>
     <p class="hint">كل عملية محوّلة إلى ${esc(isoCode(c))} بسعر الخزنة، والرصيد بعدها. الأحدث أولاً. «+» لك، «−» عليك.</p>
     <ul class="list">${rows.map((e) => {
@@ -1174,7 +1177,7 @@ function treasuryCard(r) {
     const v = (r.cash[c] || { total: 0 }).total;
     let eq = '';
     if (c === acct) sum += v;
-    else if (r.pot.rate[c]) { const d = Math.round((v * r.pot.rate[c]) / 100) * 100; sum += d; eq = `≈ ${money(d)}`; }
+    else if (r.pot.rate[c]) { const d = Math.round((v * r.pot.rate[c]) / 10) * 10; sum += d; eq = `≈ ${money(d)}`; }
     else if (v) miss.push(`${money(v)} ${isoCode(c)}`);
     return `<button type="button" class="srow mrow" data-act="cashStmt" data-c="${esc(c)}"><span>${cur(c)}</span><b class="num ${v < 0 ? 'neg' : ''}">${money(v)}</b><span class="sub num">${eq || '‹'}</span></button>`;
   }).join('');
@@ -1260,7 +1263,7 @@ function memberCardsHtml(r) {
       const b = x.balance;
       const lines = memberLines(x, payers.has(m.id));
       if (!b) return `<div class="mc-zero">${curName(c)}: صفر${lines.length ? ` <span class="sub">(${lines.map(([k, v]) => `${k} ${money(Math.abs(v))}`).join('، ')})</span>` : ''}</div>`;
-      const inAcct = c !== acct && r.pot.rate[c] ? `<div class="mc-eq">= ${money(Math.abs(Math.round((b * r.pot.rate[c]) / 100) * 100))} ${curName(acct).replace(/^ال/, '')} <span class="sub">(بسعر ${+r.pot.rate[c].toFixed(2)})</span></div>` : '';
+      const inAcct = c !== acct && r.pot.rate[c] ? `<div class="mc-eq">= ${money(Math.abs(Math.round((b * r.pot.rate[c]) / 10) * 10))} ${curName(acct).replace(/^ال/, '')} <span class="sub">(بسعر ${+r.pot.rate[c].toFixed(2)})</span></div>` : '';
       return `<div class="mc-cur">
         <div class="mc-bal ${b > 0 ? 'pos' : 'neg'}"><span>ب${curName(c)}: ${balWord(b)}</span> <b class="num">${money(Math.abs(b))}</b> ${cur(c)}</div>
         ${inAcct}
@@ -2260,7 +2263,7 @@ function unifiedRows(id) {
     if (!bal) continue;
     const rate = r0.pot.rate[c];
     if (!rate) { missing.push(`${money(Math.abs(bal))} ${curName(c)} ${bal > 0 ? 'له' : 'عليه'}`); continue; }
-    const v = Math.round((bal * rate) / 100) * 100;
+    const v = Math.round((bal * rate) / 10) * 10;
     rows.push({ at: last, carry: true, title: `ترحيل رصيد ${curName(c)}`,
       sub: `${bal > 0 ? 'له' : 'عليه'} ${money(Math.abs(bal))} ${isoCode(c)} × ${+rate.toFixed(2)} (${r0.pot.bought[c] ? 'سعر الشراء' : 'سعر الخزنة'})`,
       debit: v < 0 ? -v : 0, credit: v > 0 ? v : 0 });
@@ -2312,7 +2315,7 @@ function openStatement(id, unified = S.stU) {
           <div class="sub num">الرصيد ${sign(bal)}</div></div></li>`;
     }).reverse().join('');
     const fin = bal > 0 ? `<span class="pos">له ${money(bal)}</span>` : bal < 0 ? `<span class="neg">عليه ${money(-bal)}</span>` : 'صفر';
-    const eq = c !== acct && bal && r0.pot.rate[c] ? ` <span class="sub">= ${money(Math.abs(Math.round((bal * r0.pot.rate[c]) / 100) * 100))} ${curName(acct).replace(/^ال/, '')}</span>` : '';
+    const eq = c !== acct && bal && r0.pot.rate[c] ? ` <span class="sub">= ${money(Math.abs(Math.round((bal * r0.pot.rate[c]) / 10) * 10))} ${curName(acct).replace(/^ال/, '')}</span>` : '';
     return `<div class="st-head"><span>ب${curName(c)} ${cur(c)}</span><b>${fin}${eq}</b></div><ul class="list">${rows}</ul>`;
   }).join('') : '<div class="empty">لا توجد حركة بعد.</div>';
   showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2>

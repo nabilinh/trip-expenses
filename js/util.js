@@ -13,7 +13,7 @@ const NAMES = { DZD: 'الدينار', SAR: 'الريال', USD: 'الدولار
 export const curName = (c) => NAMES[CODES[c] || c] || (CODES[c] || c);
 
 // بلا كسور أبداً: كل مبلغ يُعرض مقرَّباً إلى أقرب عدد صحيح
-const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }); // رقم واحد بعد الفاصلة إن وُجد كسر (حتى لا يبدو التحويل خاطئاً)
 
 // قروش → نص بأرقام لاتينية: 1,250.5
 export const money = (cents) => nf.format(cents / 100);

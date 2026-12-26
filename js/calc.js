@@ -330,7 +330,7 @@ export function currencyUsed(trip, c) {
 // title = الملاحظة إن وُجدت (هي الأهم)، وإلا الوصف؛ sub = الوصف ونوع النصيب
 export function statement(trip, id) {
   const PI = potInfo(trip);
-  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100, `${Math.round(cents / 100).toLocaleString('en-US')} ${code(c)}`] : [c, cents, ''];
+  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100, `${(cents / 100).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(c)}`] : [c, cents, ''];
   const out = {};
   let opId = null;
   const add = (c, at, title, sub, debit, credit) => { if (debit < 0) { credit += -debit; debit = 0; } if (credit < 0) { debit += -credit; credit = 0; } (out[c] ??= []).push({ at, title, sub, debit, credit, opId }); };
@@ -362,15 +362,15 @@ export function statement(trip, id) {
       }
     }
     if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) {
-      const [mc, mv, orig] = op.dCur ? [op.dCur, toC(op.dAmount), `${Math.round(Number(op.amount)).toLocaleString('en-US')} ${code(op.currency)}`]
+      const [mc, mv, orig] = op.dCur ? [op.dCur, toC(op.dAmount), `${Number(op.amount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.currency)}`]
         : op.dv || !PI.bought[op.currency] ? [op.currency, toC(op.amount), ''] : conv(op.currency, toC(op.amount));
       // بعملة غير عملة الرصيد: العنوان يذكر ما أخذه فعلاً، والسطر الثاني من أي رصيد خُصم
       const fx = mc !== op.currency;
-      const got = `${Math.round(Number(op.amount)).toLocaleString('en-US')} ${code(op.currency)}`;
+      const got = `${Number(op.amount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.currency)}`;
       add(mc, op.at, ...pick(op.note, fx ? `أخذ ${got} نقداً` : 'أخذه نقداً', fx ? `خُصم من رصيده بـ${code(mc)}` : orig), mv, 0);
     }
     if (op.type === 'convert' && op.from === id) {
-      const lbl = `تحويل ${Math.round(Number(op.fromAmount)).toLocaleString('en-US')} ${code(op.fromCurrency)} ← ${Math.round(Number(op.toAmount)).toLocaleString('en-US')} ${code(op.toCurrency)}`;
+      const lbl = `تحويل ${Number(op.fromAmount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.fromCurrency)} ← ${Number(op.toAmount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.toCurrency)}`;
       add(op.fromCurrency, op.at, ...pick(op.note, lbl, ''), toC(op.fromAmount), 0);
       add(op.toCurrency, op.at, ...pick(op.note, lbl, ''), 0, toC(op.toAmount));
     }
