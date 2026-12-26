@@ -2369,7 +2369,7 @@ function statementText(id) {
     let bal = 0;
     for (const r of u.rows) {
       bal += r.credit - r.debit;
-      L.push(`• ${r.carry ? '' : dateTime(r.at).slice(5) + ' '}${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}`);
+      L.push(`• ${r.carry ? '' : dateTime(r.at).slice(5) + ' '}${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(u.acct)}`);
     }
     if (u.missing.length) L.push(`لم تُرحَّل (بلا سعر): ${u.missing.join('، ')}`);
     return L.join('\n');
@@ -2381,7 +2381,7 @@ function statementText(id) {
     for (const c in st) {
       let bal = 0;
       st[c].forEach((r, i) => { bal += r.credit - r.debit; all.push({ r, c, bal, i }); });
-      L.push(`الرصيد ${code(c)}: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'}`);
+      L.push(`${flag(c)} الرصيد ب${curName(c)}: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'}${bal ? ' ' + code(c) : ''}`);
     }
     all.sort((a, b) => b.r.at - a.r.at || b.i - a.i);
     const ac = addCum(all, (x) => x.r.at, (x) => x.r.credit - x.r.debit);
@@ -2391,10 +2391,10 @@ function statementText(id) {
   }
   for (const c in st) {
     let bal = 0;
-    L.push('', `*${code(c)}*`);
+    L.push('', `*${flag(c)} ب${curName(c)} (${code(c)})*`);
     for (const r of st[c]) {
       bal += r.credit - r.debit;
-      L.push(`• ${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)}`);
+      L.push(`• ${dateTime(r.at).slice(5)} ${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)}`);
     }
     L.push(`الرصيد: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'} ${code(c)}`);
   }
