@@ -2754,22 +2754,23 @@ function summaryText() {
   const t = T();
   const r = compute(t);
   const L = [`🧳 ${t.name} — ${dateTime(Date.now())}`, ''];
-  L.push('💰 في يدي:');
+  L.push('━━━━━━━━━━', '*💰 في يدي (الخزنة)*', '');
   for (const c of r.used) {
     const x = r.cash[c];
-    L.push(`• ${money(x.total)} ${code(c)}${x.trust ? ` (منها أمانات ${money(x.trust)})` : ''} — مستلم ${money(x.received)}، مصروف ${money(x.spent + (x.advSpent || 0))}${x.exIn || x.exOut ? `، صرف عملة ${x.exIn - x.exOut >= 0 ? '+' : '−'}${money(Math.abs(x.exIn - x.exOut))}` : ''}`);
+    L.push([`▫️ *${flag(c)} ${curName(c)}*`, `مستلم +${money(x.received)} ${code(c)}`, x.spent + (x.advSpent || 0) ? `مصروف −${money(x.spent + (x.advSpent || 0))} ${code(c)}` : '',
+      x.exIn || x.exOut ? `صرف عملة ${x.exIn - x.exOut >= 0 ? '+' : '−'}${money(Math.abs(x.exIn - x.exOut))} ${code(c)}` : '', x.trust ? `منها أمانات ${money(x.trust)} ${code(c)}` : '',
+      `*الرصيد: ${money(x.total)} ${code(c)}*`, ''].filter((y, i, A) => y || i === A.length - 1).join('\n'));
   }
   const ct = catTotals();
   if (T().ops.some((o) => o.type === 'expense' && o.cat)) {
     L.push('', '━━━━━━━━━━', '*📊 المصاريف حسب التصنيف*');
-    for (const { c, rows } of ct) L.push(`${code(c)}: ` + rows.map(([k, v]) => `${k} ${money(v)}`).join('، '));
+    for (const { c, rows } of ct) L.push('', `▫️ *${code(c)}*`, ...rows.map(([k, v]) => `   · ${k}: ${money(v)} ${code(c)}`));
   }
   if (shown()) {
   const ctb = costTable(r);
   if (ctb.length) {
-    L.push('', '━━━━━━━━━━', '*🧮 تكلفة الرحلة على كل فرد (بالدينار)*');
-    for (const x of ctb) L.push(`${x.m.name}: ${money(x.total)} ${code(r.pot.acct)} (مشترك ${money(x.shared)}، خاص ${money(x.own)})${Object.keys(x.miss).length ? ' + ' + missText(x.miss) : ''}`);
-    L.push(`المجموع: ${money(ctb.reduce((a, x) => a + x.total, 0))} ${code(r.pot.acct)}`);
+    L.push('', '━━━━━━━━━━', '*🧮 تكلفة الرحلة على كل فرد*', `*المجموع: ${money(ctb.reduce((a, x) => a + x.total, 0))} ${code(r.pot.acct)}*`, '');
+    for (const x of ctb) L.push([`▫️ *${x.m.name}*`, `   · نصيبه المشترك: ${money(x.shared)} ${code(r.pot.acct)}`, `   · الخاص: ${money(x.own)} ${code(r.pot.acct)}`, Object.keys(x.miss).length ? `   · لم يُحسب: ${missText(x.miss)}` : '', `المجموع: ${money(x.total)} ${code(r.pot.acct)}`, ''].filter((y, i, A) => y || i === A.length - 1).join('\n'));
   }
   L.push('', '━━━━━━━━━━', '*👥 حساب الأفراد*');
   for (const m of t.members) {
@@ -2778,7 +2779,7 @@ function summaryText() {
     L.push('', `▫️ *${m.name}*`, memberSummary(r, m.id).text);
     for (const [c, x] of cs) {
       const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
-      L.push(`${flag(c)} ب${curName(c)}: ${bal}${x.balance ? ' ' + code(c) : ''}`, ...memberLines(x, false).map(([k, v]) => `   · ${k} ${v > 0 ? '+' : '−'}${money(Math.abs(v))}`));
+      L.push(`${flag(c)} ب${curName(c)}: ${bal}${x.balance ? ' ' + code(c) : ''}`, ...memberLines(x, false).map(([k, v]) => `   · ${k} ${v > 0 ? '+' : '−'}${money(Math.abs(v))} ${code(c)}`));
     }
     // ما أخذه نقداً بعملة وخُصم من رصيده بعملة أخرى: يُذكر صراحة حتى لا يظن الفرد أن التحويل خاطئ
     for (const o of t.ops) if (o.type === 'payout' && o.to === m.id && o.purpose !== 'advance' && o.dCur && o.dCur !== o.currency)
@@ -2798,9 +2799,9 @@ function summaryText() {
     for (const c of [...new Set(t.ops.filter((o) => o.type === 'expense' && o.paidBy === payer.id).map((o) => o.currency))]) {
       const d = pocketData(payer.id, c);
       if (!d.all) continue;
-      L.push('', '━━━━━━━━━━', `*💳 ما دفعه ${payer.name} من جيبه (${code(c)})*`, `• دفع كله: ${money(d.all)}`, `• منها نصيبه: ${money(d.own)}`, `• على غيره: ${money(d.onOthers)}`);
-      for (const x of d.others) L.push(`   ${x.m.name}: ${money(x.v)}${x.s ? ` (سُوّي ${money(x.s)})` : ''}`);
-      if (d.settled) L.push(`• سُوّي منه: ${money(d.settled)} · الباقي على غيره: ${money(d.onOthers - d.settled)}`);
+      L.push('', '━━━━━━━━━━', `*💳 ما دفعه ${payer.name} من جيبه (${code(c)})*`, '', `▫️ *دفع من جيبه كله: ${money(d.all)} ${code(c)}*`, `   · منها نصيبه: ${money(d.own)} ${code(c)}`, `   · *على غيره: ${money(d.onOthers)} ${code(c)}*`);
+      for (const x of d.others) L.push(`      ◦ ${x.m.name}: ${money(x.v)} ${code(c)}${x.s ? ` (سُوّي ${money(x.s)})` : ''}`);
+      if (d.settled) L.push(`   · سُوّي منه: ${money(d.settled)} ${code(c)}`, `   · الباقي على غيره: ${money(d.onOthers - d.settled)} ${code(c)}`);
     }
   }
   }
