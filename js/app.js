@@ -429,6 +429,36 @@ function cashMoves(c) {
   for (const x of out) { if (x.count != null) { x.diff = x.count - bal; x.bal = bal; } else { bal += x.v; x.bal = bal; } }
   return out;
 }
+// حركة الخزنة كبيانات للنسخ وPDF: عملة واحدة، أو كل العملات بالتاريخ والرصيد التراكمي بالدينار
+function cashData(c) {
+  const t = T();
+  if (c === '__all') {
+    const list = [];
+    for (const cc of t.currencies) cashMoves(cc).forEach((x, i) => list.push({ ...x, c: cc, i }));
+    list.sort((a, b) => b.op.at - a.op.at || b.i - a.i);
+    const ac = addCum(list, (x) => x.op.at, (x) => (x.count != null ? 0 : x.v));
+    return { head: 'كل العملات بالتاريخ', rows: list.map((x) => ({ x, bal: cumTxt(x, ac), amt: x.count != null ? '' : `${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} ${code(x.c)}` })), total: list.length ? `المجموع ≈ ${cumTxt(list[0], ac)}` : '' };
+  }
+  const rows = cashMoves(c);
+  const last = rows.length ? rows[rows.length - 1].bal : 0;
+  return { head: `${flag(c)} ${curName(c)}`, rows: [...rows].reverse().map((x) => ({ x, bal: `${x.bal < 0 ? '−' : ''}${money(Math.abs(x.bal))} ${code(c)}`, amt: x.count != null ? '' : `${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} ${code(c)}` })), total: `الرصيد الآن: ${money(last)} ${code(c)}` };
+}
+const cashRowTitle = (x) => (x.count != null ? `جرد ${code(x.c || '')}: عددتُ ${money(x.count)}`.replace('جرد : ', 'جرد: ') : x.title);
+const cashRowInfo = (x) => [dateTime(x.op.at).slice(5), x.count != null ? (x.diff ? (x.diff > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(x.diff)) : 'مطابق ✓') : '', x.op.note && x.op.type === 'expense' ? x.op.note : '', x.note || ''].filter(Boolean).join(' · ');
+function cashText(c) {
+  const d = cashData(c);
+  const L = [`💰 حركة الخزنة — ${T().name}`, `${d.head} · حتى ${dateTime(Date.now())}`, d.total ? `*${d.total}*` : '', '_الأحدث أولاً_', ''];
+  for (const { x, amt, bal } of d.rows) L.push(x.count != null ? [`▫️ *${cashRowTitle(x)}*`, cashRowInfo(x), `الرصيد: ${bal}`, ''].join('\n') : waCard(cashRowTitle(x), cashRowInfo(x), amt, bal));
+  return isoT(L.join('\n'));
+}
+function cashSpec(c) {
+  const d = cashData(c);
+  return { title: 'حركة الخزنة', sub: `${T().name} · ${dateTime(Date.now())}`, badge: c === '__all' ? 'كل العملات' : isoCode(c), total: null, notes: [d.total].filter(Boolean),
+    sections: [{ head: `${d.head} — الأحدث أولاً`, headVal: '', headColor: '', rows: d.rows.map(({ x, amt, bal }) => ({ label: cashRowTitle(x), sub: cashRowInfo(x), value: amt || '—', color: x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : '', bal })) }] };
+}
+const cashBtns = (c) => `<div class="actions three"><button class="btn primary" data-act="cashCopy" data-c="${esc(c)}">نسخ (واتساب)</button>
+    <button class="btn" data-act="viewCard" data-id="__cash" data-c="${esc(c)}">👁️ فتح PDF</button>
+    <button class="btn" data-act="savePdf" data-id="__cash" data-c="${esc(c)}">⬇️ حفظ PDF</button></div>`;
 function openCashStmt(c) {
   const all = localStorage.getItem('cashAll') === '1';
   const chips = `<div class="chips"><button class="chip" data-act="cashAll" data-c="${esc(c)}" data-v="0" aria-pressed="${!all}">${cur(c)} وحدها</button>
@@ -451,6 +481,7 @@ function openCashStmt(c) {
             <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note && x.op.type === 'expense' ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
             <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} <small>${esc(code(x.c))}</small></div>
             <div class="sub num">الرصيد ${esc(cumTxt(x, ac))}</div></div></li>`).join('') || '<li class="empty">لا توجد حركة.</li>'}</ul>
+      ${cashBtns('__all')}
       <button class="btn" data-act="closeSheet">إغلاق</button>`);
     return;
   }
@@ -468,6 +499,7 @@ function openCashStmt(c) {
           <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note && x.op.type === 'expense' ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
           <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'}</div>
           <div class="sub num">${money(x.bal)}</div></div></li>`).join('')}</ul>
+    ${cashBtns(c)}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
@@ -702,6 +734,7 @@ function openSimpleItems(id, c, f) {
 
 // صورة ملوّنة للكشف (للمشاركة في واتساب): ترسم على canvas وتُشارك كملف PNG
 function cardSpec(id, c) {
+  if (id === '__cash') return cashSpec(c);
   const r = compute(T());
   const t = T();
   const unit = (x) => curName(x).replace(/^ال/, '');
@@ -902,14 +935,14 @@ function downloadBlob(name, blob) {
 async function savePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  downloadBlob(`حساب-${nameOf(id)}-${today()}.pdf`, blob);
+  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
   toast('حُفظ في «التنزيلات»');
 }
 // فتح ملف PDF مباشرة في قارئ الهاتف بلا مشاركة
 async function openPdf(id, c) {
   toast('يُفتح ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  const file = new File([blob], `حساب-${nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
+  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
   const url = URL.createObjectURL(file);
   const w = window.open(url, '_blank');
   if (!w) downloadBlob(file.name, file);
@@ -926,7 +959,7 @@ function viewCard(id, c) {
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  await saveFile(`حساب-${nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
+  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
 }
 async function shareImage(id, c) {
   const cv = drawCard(cardSpec(id, c), 2);
@@ -2215,6 +2248,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'shareImg') shareImage(mid, b.dataset.c);
   if (b.dataset.act === 'sharePdf') sharePdf(mid, b.dataset.c);
   if (b.dataset.act === 'savePdf') savePdf(mid, b.dataset.c);
+  if (b.dataset.act === 'cashCopy') copyText(cashText(b.dataset.c)).then((ok) => toast(ok ? 'نُسخت حركة الخزنة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'viewCard') openPdf(mid, b.dataset.c);
   if (b.dataset.act === 'zoomCard') b.classList.toggle('big');
   if (b.dataset.act === 'origItems') openOrigItems(mid, b.dataset.c, b.dataset.f);
