@@ -421,6 +421,8 @@ function cashMoves(c) {
       default: continue;
     }
     if (!v && !note) continue;
+    // غير المصروف: نوع العملية أولاً ثم الملاحظة في العنوان
+    if (op.type !== 'expense' && op.note && !title.includes(op.note)) title += ' — ' + op.note;
     out.push({ op, v, title, note });
   }
   let bal = 0;
@@ -446,7 +448,7 @@ function openCashStmt(c) {
             <div class="sub">${dateTime(x.op.at).slice(5)} · ${x.diff ? (x.diff > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(x.diff)) : 'مطابق ✓'}</div></div>
             <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${esc(cumTxt(x, ac))}</div></div></li>`
         : `<li class="st" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">${esc(x.title)}</div>
-            <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
+            <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note && x.op.type === 'expense' ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
             <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} <small>${esc(code(x.c))}</small></div>
             <div class="sub num">الرصيد ${esc(cumTxt(x, ac))}</div></div></li>`).join('') || '<li class="empty">لا توجد حركة.</li>'}</ul>
       <button class="btn" data-act="closeSheet">إغلاق</button>`);
@@ -463,7 +465,7 @@ function openCashStmt(c) {
           <div class="sub">${dateTime(x.op.at).slice(5)} · ${x.diff ? (x.diff > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(x.diff)) : 'مطابق ✓'}</div></div>
           <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${money(x.bal)}</div></div></li>`
       : `<li class="st" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">${esc(x.title)}</div>
-          <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
+          <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note && x.op.type === 'expense' ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
           <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'}</div>
           <div class="sub num">${money(x.bal)}</div></div></li>`).join('')}</ul>
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
@@ -479,7 +481,7 @@ function openTrustMenu() {
     <button class="btn sm dlink" data-act="trustAll" data-id="" data-v="all">حركة كل الأمانات بالتاريخ ‹</button>
     <ul class="list">${open.map((x) => `<li class="st" data-act="trustOpen" data-id="${esc(x.op.id)}"><div class="grow">
       <div class="st-title">من ${esc(x.op.from || '—')} إلى ${esc(x.op.to || '—')}</div>
-      <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}</div></div>
+      <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note && x.op.type === 'expense' ? ' · ' + esc(x.op.note) : ''}</div></div>
       <div class="st-amt"><div class="sub">الباقي</div><div class="num">${money(x.remaining)} ${cur(x.op.currency)}</div></div></li>`).join('')}</ul>` : '<p class="hint">لا توجد أمانات مفتوحة.</p>'}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
