@@ -1257,14 +1257,27 @@ function movesHtml(id, c) {
 }
 function simpleText(id, c) {
   c = c || defaultSimpleCur(id);
+  const r = compute(T());
   const { d, nm, L, rateLine } = simpleLines(id, c);
   const unit = nm.replace(/^ال/, '');
-  const out = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `(بـ${unit})`, ''];
-  for (const [k, v, sub, , src] of L) { out.push(`${k}: ${money(Math.abs(v))} ${unit}${sub ? ` (${sub})` : ''}`); if (src) out.push(`   ${src}`); }
-  out.push('───────', `${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${unit}`);
+  const out = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `بـ${unit} · حتى ${dateTime(Date.now())}`, '',
+    `*${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${code(c)}*`];
   if (rateLine) out.push(rateLine);
   const miss = Object.entries(d.miss).filter(([, v]) => v);
   if (miss.length) out.push('لم يدخل: ' + miss.map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '));
+  out.push('', '━━━━━━━━━━', '*الملخص*', '');
+  for (const [k, v, sub, , src] of L) out.push([`▫️ *${k}*`, sub, src, `المبلغ: ${v < 0 ? '−' : '+'}${money(Math.abs(v))} ${code(c)}`, ''].filter((x, i, A) => x || i === A.length - 1).join('\n'));
+  const mv = movesIn(id, c);
+  if (mv.length) {
+    const R = (v) => Math.round(v / 10) * 10;
+    out.push('━━━━━━━━━━', `*الحركة بالتفصيل (${code(c)})*`, '_الأحدث أولاً_', '');
+    for (const e of mv) {
+      const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)}`).join(' + ');
+      const v = R(e.v), b = R(e.bal), ti = titleFor(e.op, id, r);
+      out.push(waCard(ti, [dateTime(e.op.at).slice(5), typeTag(e.op, ti), opDetail(e.op, id, o), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
+        v ? `${v > 0 ? '+' : '−'}${money(Math.abs(v))} ${code(c)}` : '—', `${b < 0 ? '−' : ''}${money(Math.abs(b))} ${code(c)}`));
+    }
+  }
   return isoT(out.join('\n'));
 }
 
