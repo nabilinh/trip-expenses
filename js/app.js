@@ -442,11 +442,11 @@ function openCashStmt(c) {
       <ul class="list">${list.map((x) => x.count != null
         ? `<li class="st carry" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">جرد ${esc(isoCode(x.c))}: عددتُ ${money(x.count)}</div>
             <div class="sub">${dateTime(x.op.at).slice(5)} · ${x.diff ? (x.diff > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(x.diff)) : 'مطابق ✓'}</div></div>
-            <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${money(x.bal)} <small>${esc(isoCode(x.c))}</small></div></div></li>`
+            <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${money(x.bal)} <small>${esc(code(x.c))}</small></div></div></li>`
         : `<li class="st" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">${esc(x.title)}</div>
             <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
-            <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} <small>${esc(isoCode(x.c))}</small></div>
-            <div class="sub num">${money(x.bal)} ${esc(isoCode(x.c))}</div></div></li>`).join('') || '<li class="empty">لا توجد حركة.</li>'}</ul>
+            <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} <small>${esc(code(x.c))}</small></div>
+            <div class="sub num">${money(x.bal)} ${esc(code(x.c))}</div></div></li>`).join('') || '<li class="empty">لا توجد حركة.</li>'}</ul>
       <button class="btn" data-act="closeSheet">إغلاق</button>`);
     return;
   }
@@ -504,7 +504,7 @@ function openTrustAll(id) {
       const c = tr.op.currency;
       return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}</div>
         <div class="sub">${dateTime(o.at).slice(5)} · من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}${o.note && o.type !== 'trust_in' ? ' · ' + esc(o.note) : ''}</div></div>
-        <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} <small>${esc(isoCode(c))}</small></div><div class="sub num">الباقي ${money(bal)} ${esc(isoCode(c))}</div></div></li>`;
+        <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} <small>${esc(code(c))}</small></div><div class="sub num">الباقي ${money(bal)} ${esc(code(c))}</div></div></li>`;
     }).join('') || '<li class="empty">لا توجد أمانات.</li>'}</ul>
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
@@ -1009,7 +1009,7 @@ function openOrig(id) {
     ${byDate() && blocks.length ? `<p class="subhead">كل العمليات بالتاريخ — الأحدث أولاً، وكل مبلغ بعملته ورصيدها بعده</p>
       <ul class="list ops-in">${origAll(id, blocks).map((e) => `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow"><div class="st-title">${esc(e.title)}</div>
         <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(e.what)}</div>${e.det ? `<div class="src">${esc(e.det)}</div>` : ''}</div>
-        <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)} <small>${esc(isoCode(e.c))}</small></div><div class="sub num">${money(e.bal)} ${esc(isoCode(e.c))}</div></div></li>`).join('')}</ul>` : ''}
+        <div class="st-amt"><div class="num ${e.v < 0 ? 'neg' : 'pos'}">${sgn(e.v)} <small>${esc(code(e.c))}</small></div><div class="sub num">${money(e.bal)} ${esc(code(e.c))}</div></div></li>`).join('')}</ul>` : ''}
     <p class="hint">للتسوية تُجمع العملات بسعر الخزنة: <b>${esc(memberSummary(r, id).text)}</b></p>
     <div class="actions three"><button class="btn primary" data-act="viewCard" data-id="${esc(id)}" data-c="__orig">👁️ فتح PDF</button>
     <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="__orig">⬇️ حفظ PDF</button>
@@ -1347,7 +1347,7 @@ function openPocket(payerId, c, mid) {
   const list = mid ? d.exps.filter((o) => sharesOf(t, o)[mid]) : d.exps;
   const sum = mid ? list.reduce((a, o) => a + (sharesOf(t, o)[mid] || 0), 0) : d.all;
   showPanel(`<h2>${mid ? `ما دفعه ${esc(nameOf(payerId))} عن ${esc(nameOf(mid))}` : `ما دفعه ${esc(nameOf(payerId))} من جيبه`} ${cur(c)}</h2>
-    <div class="mc-sum">${money(sum)} ${esc(isoCode(c))}</div>
+    <div class="mc-sum">${money(sum)} ${esc(code(c))}</div>
     <p class="sub">${list.length} مصروف · الأحدث أولاً · اضغط مصروفاً لفتحه</p>
     <ul class="list">${list.map((o) => { const sh = sharesOf(t, o); const n = Object.keys(sh).length;
       return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${esc(o.desc || 'مصروف')}</div>
@@ -2308,8 +2308,8 @@ function openStatement(id, unified = S.stU) {
       <ul class="list">${all.map(({ r, c, bal }) => `<li class="st"${r.opId ? ` data-act="opOpen" data-id="${esc(r.opId)}"` : ''}><div class="grow">
           <div class="st-title">${esc(r.title)}</div>
           <div class="sub">${dateTime(r.at).slice(5)}${r.sub ? ' · ' + esc(r.sub) : ''}</div></div>
-        <div class="st-amt"><div class="num ${r.debit ? 'neg' : 'pos'}">${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} <small>${esc(isoCode(c))}</small></div>
-          <div class="sub num">الرصيد ${sign(bal)} ${esc(isoCode(c))}</div></div></li>`).join('')}</ul>`;
+        <div class="st-amt"><div class="num ${r.debit ? 'neg' : 'pos'}">${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} <small>${esc(code(c))}</small></div>
+          <div class="sub num">الرصيد ${sign(bal)} ${esc(code(c))}</div></div></li>`).join('')}</ul>`;
   } else body = curs.length ? curs.map((c) => {
     let bal = 0;
     const rows = st[c].map((r) => {
