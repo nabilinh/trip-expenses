@@ -1046,16 +1046,16 @@ function origText(id) {
     for (const [k, v] of origRows(x)) out.push(`  ${k}: ${money(Math.abs(v))}`);
     out.push(`  الصافي: ${x.net > 0 ? 'لك ' : x.net < 0 ? 'عليك ' : ''}${x.net ? money(Math.abs(x.net)) : 'صفر'}`);
     if (byDate()) continue;
-    out.push('  العمليات (الأحدث أولاً):');
-    for (const e of origOps(x, id)) out.push(`   ${dateTime(e.op.at).slice(5)} ${e.title}${e.det ? ' (' + e.det + ')' : ''}: ${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ← الرصيد ${money(e.bal)}`);
+    out.push('', '_العمليات (الأحدث أولاً)_', '');
+    for (const e of origOps(x, id)) out.push(waCard(e.title, [dateTime(e.op.at).slice(5), e.det].filter(Boolean).join(' · '), `${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${code(x.c)}`, `${e.bal < 0 ? '−' : ''}${money(Math.abs(e.bal))} ${code(x.c)}`));
   }
   if (byDate()) {
-    out.push('', 'كل العمليات بالتاريخ (الأحدث أولاً):');
+    out.push('', '━━━━━━━━━━', '*كل العمليات بالتاريخ (الأحدث أولاً)*', '');
     const A = origAll(id, origData(id));
-    for (const e of A) out.push(`   ${dateTime(e.op.at).slice(5)} ${e.title}${e.det ? ' (' + e.det + ')' : ''}: ${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${code(e.c)} ← الرصيد ${cumTxt(e, A.acct)}`);
+    for (const e of A) out.push(waCard(e.title, [dateTime(e.op.at).slice(5), e.det].filter(Boolean).join(' · '), `${e.v < 0 ? '−' : '+'}${money(Math.abs(e.v))} ${code(e.c)}`, cumTxt(e, A.acct)));
   }
   out.push('', `للتسوية بسعر الخزنة: ${memberSummary(r, id).text}`);
-  return out.join('\n');
+  return isoT(out.join('\n'));
 }
 function openSimple(id, c) {
   if (!shown()) return;
@@ -1162,7 +1162,7 @@ function simpleText(id, c) {
   if (rateLine) out.push(rateLine);
   const miss = Object.entries(d.miss).filter(([, v]) => v);
   if (miss.length) out.push('لم يدخل: ' + miss.map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '));
-  return out.join('\n');
+  return isoT(out.join('\n'));
 }
 
 function openCost(id) {
@@ -2269,6 +2269,9 @@ function submitCount() {
 // ---------- قائمة الفرد (ضغط مطوّل أو نقرة على الاسم) وحركة حسابه ----------
 // «مبلغ + علم + رمز» يُعزل يسار←يمين في النصوص المعروضة، حتى لا يظهر «SAR 12» مقلوباً
 const AMT_RE = /[−+-]?\d[\d,.]*(?:\s|&nbsp;)+(?:[\u{1F1E6}-\u{1F1FF}]{2}\s*)?[A-Z]{3}\b/gu;
+// نص واتساب: كل عملية «بطاقة» من أسطر قصيرة، والمبلغ مع رمزه معزول حتى لا ينقلب
+const isoT = (t) => String(t).replace(/[\u2066-\u2069]/g, '').replace(AMT_RE, (a) => '\u2066' + a + '\u2069');
+const waCard = (title, info, amt, bal) => [`▫️ *${title}*`, info, `المبلغ: ${amt}`, bal ? `الرصيد: ${bal}` : '', ''].filter((x, i, A) => x || i === A.length - 1).join('\n');
 const isoHtml = (h) => String(h).replace(/>([^<]+)</g, (m, t) => '>' + t.replace(AMT_RE, (a) => `<bdi dir="ltr">${a}</bdi>`) + '<');
 function showPanel(html) {
   html = isoHtml(html);
@@ -2383,10 +2386,10 @@ function statementText(id) {
     let bal = 0;
     for (const r of u.rows) {
       bal += r.credit - r.debit;
-      L.push(`• ${r.carry ? '' : dateTime(r.at).slice(5) + ' '}${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(u.acct)}`);
+      L.push(waCard(r.title, [r.carry ? '' : dateTime(r.at).slice(5), r.sub].filter(Boolean).join(' · '), `${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(u.acct)}`, `${bal < 0 ? '−' : ''}${money(Math.abs(bal))} ${code(u.acct)}`));
     }
     if (u.missing.length) L.push(`لم تُرحَّل (بلا سعر): ${u.missing.join('، ')}`);
-    return L.join('\n');
+    return isoT(L.join('\n'));
   }
   if (sm.rest.length) L.push(`لم تُحسب في الخلاصة: ${sm.rest.join('، ')}`);
   if (byDate()) {
@@ -2399,20 +2402,20 @@ function statementText(id) {
     }
     all.sort((a, b) => b.r.at - a.r.at || b.i - a.i);
     const ac = addCum(all, (x) => x.r.at, (x) => x.r.credit - x.r.debit);
-    L.push('', `*كل العمليات بالتاريخ (الأحدث أولاً) — الرصيد التراكمي ب${curName(ac)}*`);
-    for (const x of all) { const { r, c } = x; L.push(`• ${dateTime(r.at).slice(5)} ${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)} ← الرصيد ${cumTxt(x, ac)}`); }
-    return L.join('\n');
+    L.push('', '━━━━━━━━━━', `*كل العمليات بالتاريخ (الأحدث أولاً)*`, `_الرصيد تراكمي ب${curName(ac)}_`, '');
+    for (const x of all) { const { r, c } = x; L.push(waCard(r.title, [dateTime(r.at).slice(5), r.sub].filter(Boolean).join(' · '), `${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)}`, cumTxt(x, ac))); }
+    return isoT(L.join('\n'));
   }
   for (const c in st) {
     let bal = 0;
-    L.push('', `*${flag(c)} ب${curName(c)} (${code(c)})*`);
+    const cards = [];
     for (const r of st[c]) {
       bal += r.credit - r.debit;
-      L.push(`• ${dateTime(r.at).slice(5)} ${r.title}${r.sub ? ` (${r.sub})` : ''}: ${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)}`);
+      cards.push(waCard(r.title, [dateTime(r.at).slice(5), r.sub].filter(Boolean).join(' · '), `${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)}`, `${bal < 0 ? '−' : ''}${money(Math.abs(bal))} ${code(c)}`));
     }
-    L.push(`الرصيد: ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'} ${code(c)}`);
+    L.push('', '━━━━━━━━━━', `*${flag(c)} ب${curName(c)}* — ${bal > 0 ? 'له ' + money(bal) : bal < 0 ? 'عليه ' + money(-bal) : 'صفر'} ${code(c)}`, '_الأحدث أولاً_', '', ...cards.reverse());
   }
-  return L.join('\n');
+  return isoT(L.join('\n'));
 }
 
 // الضغط المطوّل (ونقرة عادية) على اسم فرد في أي جدول أو قائمة
@@ -2544,24 +2547,24 @@ function summaryText() {
   }
   const ct = catTotals();
   if (T().ops.some((o) => o.type === 'expense' && o.cat)) {
-    L.push('', '📊 المصاريف حسب التصنيف:');
+    L.push('', '━━━━━━━━━━', '*📊 المصاريف حسب التصنيف*');
     for (const { c, rows } of ct) L.push(`${code(c)}: ` + rows.map(([k, v]) => `${k} ${money(v)}`).join('، '));
   }
   if (shown()) {
   const ctb = costTable(r);
   if (ctb.length) {
-    L.push('', '🧮 تكلفة الرحلة على كل فرد (بالدينار):');
+    L.push('', '━━━━━━━━━━', '*🧮 تكلفة الرحلة على كل فرد (بالدينار)*');
     for (const x of ctb) L.push(`${x.m.name}: ${money(x.total)} ${code(r.pot.acct)} (مشترك ${money(x.shared)}، خاص ${money(x.own)})${Object.keys(x.miss).length ? ' + ' + missText(x.miss) : ''}`);
     L.push(`المجموع: ${money(ctb.reduce((a, x) => a + x.total, 0))} ${code(r.pot.acct)}`);
   }
-  L.push('', '👥 حساب الأفراد:');
+  L.push('', '━━━━━━━━━━', '*👥 حساب الأفراد*');
   for (const m of t.members) {
     const cs = Object.entries(r.mem[m.id] || {});
     if (!cs.length) continue;
-    L.push(`*${m.name}* — ${memberSummary(r, m.id).text}`);
+    L.push('', `▫️ *${m.name}*`, memberSummary(r, m.id).text);
     for (const [c, x] of cs) {
       const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
-      L.push(`  ${flag(c)} ب${curName(c)}: ${bal}${x.balance ? ' ' + code(c) : ''} (${memberLines(x, false).map(([k, v]) => `${k} ${v > 0 ? '+' : '−'}${money(Math.abs(v))}`).join('، ')})`);
+      L.push(`${flag(c)} ب${curName(c)}: ${bal}${x.balance ? ' ' + code(c) : ''}`, ...memberLines(x, false).map(([k, v]) => `   · ${k} ${v > 0 ? '+' : '−'}${money(Math.abs(v))}`));
     }
     // ما أخذه نقداً بعملة وخُصم من رصيده بعملة أخرى: يُذكر صراحة حتى لا يظن الفرد أن التحويل خاطئ
     for (const o of t.ops) if (o.type === 'payout' && o.to === m.id && o.purpose !== 'advance' && o.dCur && o.dCur !== o.currency)
@@ -2569,7 +2572,7 @@ function summaryText() {
   }
   const st = settle(t, r);
   if (r.used.some((c) => c !== t.baseCurrency) && t.members.every((m) => st[m.id] != null)) {
-    L.push('', `🧾 التسوية بـ ${code(t.baseCurrency)}:`);
+    L.push('', '━━━━━━━━━━', `*🧾 التسوية بـ ${code(t.baseCurrency)}*`);
     for (const m of t.members) {
       const v = st[m.id];
       L.push(`• ${m.name}: ${v > 0 ? `له ${money(v)}` : v < 0 ? `عليه ${money(-v)}` : 'صفر'}`);
@@ -2581,7 +2584,7 @@ function summaryText() {
     for (const c of [...new Set(t.ops.filter((o) => o.type === 'expense' && o.paidBy === payer.id).map((o) => o.currency))]) {
       const d = pocketData(payer.id, c);
       if (!d.all) continue;
-      L.push('', `💳 ما دفعه ${payer.name} من جيبه (${code(c)}):`, `• دفع كله: ${money(d.all)}`, `• منها نصيبه: ${money(d.own)}`, `• على غيره: ${money(d.onOthers)}`);
+      L.push('', '━━━━━━━━━━', `*💳 ما دفعه ${payer.name} من جيبه (${code(c)})*`, `• دفع كله: ${money(d.all)}`, `• منها نصيبه: ${money(d.own)}`, `• على غيره: ${money(d.onOthers)}`);
       for (const x of d.others) L.push(`   ${x.m.name}: ${money(x.v)}${x.s ? ` (سُوّي ${money(x.s)})` : ''}`);
       if (d.settled) L.push(`• سُوّي منه: ${money(d.settled)} · الباقي على غيره: ${money(d.onOthers - d.settled)}`);
     }
@@ -2589,17 +2592,17 @@ function summaryText() {
   }
   const advL = [];
   for (const m of t.members) for (const c in r.adv[m.id] || {}) if (r.adv[m.id][c]) advL.push(`• ${m.name}: ${money(r.adv[m.id][c])} ${code(c)}`);
-  if (advL.length) L.push('', '👛 عُهَد عند الأفراد:', ...advL);
+  if (advL.length) L.push('', '━━━━━━━━━━', '*👛 عُهَد عند الأفراد*', ...advL);
   if (r.pending.length) {
-    L.push('', '⏳ لم تُقسَّم بعد:');
+    L.push('', '━━━━━━━━━━', '*⏳ لم تُقسَّم بعد*');
     for (const op of r.pending) L.push(`• ${op.desc || 'مصروف'}: ${money(toC(op.amount))} ${code(op.currency)}`);
   }
   const pend = Object.values(r.trusts).filter((x) => x.remaining > 0);
   if (pend.length) {
-    L.push('', '📦 أمانات لم تُسلَّم:');
+    L.push('', '━━━━━━━━━━', '*📦 أمانات لم تُسلَّم*');
     for (const x of pend) L.push(`• من ${x.op.from || '—'} إلى ${x.op.to || '—'}: ${money(x.remaining)} ${code(x.op.currency)}`);
   }
-  return L.join('\n');
+  return isoT(L.join('\n'));
 }
 
 function csvText() {
