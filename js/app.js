@@ -519,6 +519,40 @@ function openTrustMenu() {
 }
 // فتح أمانة: ملخصها وحركتها، و«دفع منها» و«استلام لها»
 // كل الأمانات معاً بالتاريخ، الأحدث أولاً؛ كل مبلغ بعملته وباقي أمانته بعده
+// حركة الأمانة للنسخ وPDF: أمانة واحدة (id) أو كل الأمانات ('__all')
+const trTitle = (o) => { const t0 = o.type === 'trust_in' ? 'استلام (أول مرة)' : o.type === 'trust_add' ? 'استلام لها' : 'دفع منها'; return o.note && !t0.includes(o.note) ? `${t0} — ${o.note}` : t0; };
+function trustData(id) {
+  const t = T(), r = compute(t), list = [];
+  for (const tid in r.trusts) {
+    if (id !== '__all' && tid !== id) continue;
+    const tr = r.trusts[tid];
+    let bal = 0;
+    [tr.op, ...t.ops.filter((o) => o.trustId === tid)].sort((a, b) => a.at - b.at).forEach((o, i) => {
+      const v = (o.type === 'trust_out' ? -1 : 1) * toC(o.amount); bal += v;
+      list.push({ o, v, bal, i, tr });
+    });
+  }
+  list.sort((a, b) => b.o.at - a.o.at || b.i - a.i);
+  const one = id !== '__all' && r.trusts[id];
+  const head = one ? `أمانة من ${one.op.from || '—'} إلى ${one.op.to || '—'}` : 'كل الأمانات بالتاريخ';
+  const total = one ? `الباقي: ${money(one.remaining)} ${code(one.op.currency)} · استُلم ${money(one.amount + one.added)} · سُلّم ${money(one.delivered)}` : '';
+  return { head, total, rows: list.map(({ o, v, bal, tr }) => ({ o, v, title: trTitle(o), info: [dateTime(o.at).slice(5), one ? '' : `من ${tr.op.from || '—'} إلى ${tr.op.to || '—'}`].filter(Boolean).join(' · '),
+    amt: `${v < 0 ? '−' : '+'}${money(Math.abs(v))} ${code(tr.op.currency)}`, bal: `${money(bal)} ${code(tr.op.currency)}` })) };
+}
+function trustText(id) {
+  const d = trustData(id);
+  const L = [`📦 حركة الأمانة — ${T().name}`, `${d.head} · حتى ${dateTime(Date.now())}`, d.total ? `*${d.total}*` : '', '_الأحدث أولاً · الرصيد = باقي الأمانة_', ''];
+  for (const x of d.rows) L.push(waCard(x.title, x.info, x.amt, x.bal));
+  return isoT(L.join('\n'));
+}
+function trustSpec(id) {
+  const d = trustData(id);
+  return { title: 'حركة الأمانة', sub: `${T().name} · ${dateTime(Date.now())}`, badge: id === '__all' ? 'كل الأمانات' : '', total: null, notes: [d.total].filter(Boolean),
+    sections: [{ head: `${d.head} — الأحدث أولاً`, headVal: '', headColor: '', rows: d.rows.map((x) => ({ label: x.title, sub: x.info, value: x.amt, color: x.v < 0 ? 'neg' : 'pos', bal: x.bal })) }] };
+}
+const trustBtns = (id) => `<div class="actions three"><button class="btn primary" data-act="trustCopy" data-c="${esc(id)}">نسخ (واتساب)</button>
+    <button class="btn" data-act="viewCard" data-id="__trust" data-c="${esc(id)}">👁️ فتح PDF</button>
+    <button class="btn" data-act="savePdf" data-id="__trust" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>`;
 function openTrustAll(id) {
   const t = T(), r = compute(t);
   const list = [];
@@ -542,6 +576,7 @@ function openTrustAll(id) {
         <div class="sub">${dateTime(o.at).slice(5)} · من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}</div></div>
         <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} <small>${esc(code(c))}</small></div><div class="sub num">الباقي ${money(bal)} ${esc(code(c))}</div></div></li>`;
     }).join('') || '<li class="empty">لا توجد أمانات.</li>'}</ul>
+    ${trustBtns('__all')}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 function openTrust(id) {
@@ -569,6 +604,7 @@ function openTrust(id) {
       <button class="btn" data-act="trustAdd" data-id="${esc(id)}">＋ استلام لها</button></div>
     <p class="hint">«دفع منها»: مبلغ يخرج من يدك من مال الأمانة (لمستحق أو لصاحبها) فينقص الباقي. «استلام لها»: مبلغ جديد يعطيك إياه صاحبها لنفس الأمانة فيزيد الباقي.</p>
     <ul class="list">${list}</ul>
+    ${trustBtns(id)}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
 
@@ -735,6 +771,7 @@ function openSimpleItems(id, c, f) {
 // صورة ملوّنة للكشف (للمشاركة في واتساب): ترسم على canvas وتُشارك كملف PNG
 function cardSpec(id, c) {
   if (id === '__cash') return cashSpec(c);
+  if (id === '__trust') return trustSpec(c);
   const r = compute(T());
   const t = T();
   const unit = (x) => curName(x).replace(/^ال/, '');
@@ -935,14 +972,14 @@ function downloadBlob(name, blob) {
 async function savePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
+  downloadBlob(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob);
   toast('حُفظ في «التنزيلات»');
 }
 // فتح ملف PDF مباشرة في قارئ الهاتف بلا مشاركة
 async function openPdf(id, c) {
   toast('يُفتح ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
+  const file = new File([blob], `${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, { type: 'application/pdf' });
   const url = URL.createObjectURL(file);
   const w = window.open(url, '_blank');
   if (!w) downloadBlob(file.name, file);
@@ -959,7 +996,7 @@ function viewCard(id, c) {
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
   const blob = await makePdf(drawCard(cardSpec(id, c), 2));
-  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
+  await saveFile(`${id === '__cash' ? 'حركة-الخزنة' : id === '__trust' ? 'حركة-الأمانة' : 'حساب-' + nameOf(id)}-${today()}.pdf`, blob, 'application/pdf');
 }
 async function shareImage(id, c) {
   const cv = drawCard(cardSpec(id, c), 2);
@@ -2248,6 +2285,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'shareImg') shareImage(mid, b.dataset.c);
   if (b.dataset.act === 'sharePdf') sharePdf(mid, b.dataset.c);
   if (b.dataset.act === 'savePdf') savePdf(mid, b.dataset.c);
+  if (b.dataset.act === 'trustCopy') copyText(trustText(b.dataset.c)).then((ok) => toast(ok ? 'نُسخت حركة الأمانة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'cashCopy') copyText(cashText(b.dataset.c)).then((ok) => toast(ok ? 'نُسخت حركة الخزنة' : 'تعذّر النسخ'));
   if (b.dataset.act === 'viewCard') openPdf(mid, b.dataset.c);
   if (b.dataset.act === 'zoomCard') b.classList.toggle('big');
