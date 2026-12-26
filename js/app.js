@@ -764,7 +764,16 @@ function drawCard(spec, k = 1) {
     if (line) out.push(line);
     return out;
   };
+  for (const s of spec.sections) {
+    s._cards = s.rows.some((r) => r.bal); // حركة: كل عملية بطاقة مستقلة (العنوان، التفصيل، المبلغ، الرصيد)
+    if (s._cards) for (const r of s.rows) {
+      r._L = wrap(r.label, 38, 700, W - 2 * P - 16);
+      r._S = r.sub ? wrap(r.sub, 27, 400, W - 2 * P - 16) : [];
+      r._h = 34 + r._L.length * 48 + r._S.length * 38 + 56 + 46 + 22 + 18;
+    }
+  }
   for (const s of spec.sections) for (const r of s.rows) {
+    if (s._cards) continue;
     mx.font = `800 42px ${FF}`;
     const vw = mx.measureText(r.value || '').width + 40;
     mx.font = `600 28px ${FF}`;
@@ -796,6 +805,26 @@ function drawCard(spec, k = 1) {
   for (const s of spec.sections) {
     breaks.push(y - 10);
     if (s.head) { txt(s.head, W - P, y + 40, 34, C.ink, 800, 'right', 'rtl', W - 2 * P - 220); if (s.headVal) txt(s.headVal, P, y + 40, s.headColor ? 38 : 28, C[s.headColor] || C.muted, 800, 'left', 'rtl'); y += 70; }
+    if (s._cards) {
+      for (const r of s.rows) {
+        const bh = r._h - 18;
+        x.fillStyle = '#fff'; x.beginPath(); x.roundRect(P - 16, y, W - 2 * P + 32, bh, 22); x.fill();
+        x.fillStyle = C[r.color] || C.line; x.fillRect(W - P + 10, y + 18, 6, bh - 36); // شريط لون المبلغ
+        let yy = y + 56;
+        r._L.forEach((t) => { txt(t, W - P - 8, yy, 38, C.ink, 700); yy += 48; });
+        yy -= 4;
+        r._S.forEach((t) => { txt(t, W - P - 8, yy, 27, C.muted); yy += 38; });
+        yy += 16;
+        // التسمية يميناً والرقم بعدها باتجاه يسار←يمين حتى لا تنقلب الإشارة
+        const kv = (lab, val, Y, size, color, wt) => { x.font = `${wt} ${size}px ${FF}`; const lw = x.measureText(lab + ' ').width; txt(lab, W - P - 8, Y, size, C.ink, wt); x.font = `${wt} ${size}px ${FF}`; const m = String(val).match(/^([−+-]?)(.*)$/); const vw = x.measureText(m[2]).width; txt(m[2], W - P - 8 - lw - vw, Y, size, color, wt, 'left', 'ltr'); if (m[1]) { const sw = x.measureText(m[1]).width; txt(m[1], W - P - 8 - lw - vw - sw - 2, Y, size, color, wt, 'left', 'ltr'); } };
+        kv('المبلغ:', String(r.value), yy, 36, C[r.color] || C.ink, 800);
+        kv('الرصيد:', String(r.bal), yy + 46, 30, C.ink, 600);
+        y += r._h;
+        breaks.push(y);
+      }
+      y += 12;
+      continue;
+    }
     const h = s.rows.reduce((a, r) => a + r._h, 0);
     x.fillStyle = '#fff'; x.beginPath(); x.roundRect(P - 16, y, W - 2 * P + 32, h, 24); x.fill();
     s.rows.forEach((r, i) => {
