@@ -1064,6 +1064,10 @@ function titleFor(op, id, r) {
     const ph = op.from === id ? `تحمّل عن ${nameOf(op.to)}` : op.to === id ? `تحمّله عنه ${nameOf(op.from)}` : opLine(op, r).title;
     return op.note ? `${ph} — ${op.note}` : ph;
   }
+  if (op.type === 'payout' && op.to === id && op.purpose !== 'advance') {
+    const ph = `أخذ ${money(toC(op.amount))} ${isoCode(op.currency)} نقداً`;
+    return op.note ? `${ph} — ${op.note}` : ph;
+  }
   return op.desc || op.note || opLine(op, r).title;
 }
 function opDetail(op, id, orig) {
@@ -1077,6 +1081,7 @@ function opDetail(op, id, orig) {
     }
     if (op.paidBy === id) return `دفعه من جيبه · ${whole}`;
   }
+  if (op.type === 'payout' && op.to === id && op.dCur && op.dCur !== op.currency) return `خُصم من رصيده ${money(toC(op.dAmount))} ${isoCode(op.dCur)}`;
   return orig ? `المبلغ الأصلي ${orig}` : '';
 }
 function movesIn(id, c) {
@@ -1114,7 +1119,7 @@ function movesHtml(id, c) {
       return `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow">
         <div class="st-title">${esc(titleFor(e.op, id, r))}</div>
         <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(TYPES[e.op.type] || '')}</div>
-        ${(o || e.op.type === 'expense') && opDetail(e.op, id, o) ? `<div class="src">${esc(opDetail(e.op, id, o))}</div>` : ''}${e.miss.length ? `<div class="src">بلا سعر: ${esc(e.miss.join('، '))}</div>` : ''}</div>
+        ${(o || e.op.type === 'expense' || e.op.type === 'payout') && opDetail(e.op, id, o) ? `<div class="src">${esc(opDetail(e.op, id, o))}</div>` : ''}${e.miss.length ? `<div class="src">بلا سعر: ${esc(e.miss.join('، '))}</div>` : ''}</div>
         <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : 'sub'}">${v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—'}</div>
         <div class="sub num">${money(R(e.bal))}</div></div></li>`;
     }).join('')}</ul>`;

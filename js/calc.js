@@ -364,7 +364,10 @@ export function statement(trip, id) {
     if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) {
       const [mc, mv, orig] = op.dCur ? [op.dCur, toC(op.dAmount), `${Math.round(Number(op.amount)).toLocaleString('en-US')} ${code(op.currency)}`]
         : op.dv || !PI.bought[op.currency] ? [op.currency, toC(op.amount), ''] : conv(op.currency, toC(op.amount));
-      add(mc, op.at, ...pick(op.note, 'أخذه نقداً', orig), mv, 0);
+      // بعملة غير عملة الرصيد: العنوان يذكر ما أخذه فعلاً، والسطر الثاني من أي رصيد خُصم
+      const fx = mc !== op.currency;
+      const got = `${Math.round(Number(op.amount)).toLocaleString('en-US')} ${code(op.currency)}`;
+      add(mc, op.at, ...pick(op.note, fx ? `أخذ ${got} نقداً` : 'أخذه نقداً', fx ? `خُصم من رصيده بـ${code(mc)}` : orig), mv, 0);
     }
     if (op.type === 'convert' && op.from === id) {
       const lbl = `تحويل ${Math.round(Number(op.fromAmount)).toLocaleString('en-US')} ${code(op.fromCurrency)} ← ${Math.round(Number(op.toAmount)).toLocaleString('en-US')} ${code(op.toCurrency)}`;
