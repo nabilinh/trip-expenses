@@ -436,17 +436,19 @@ function openCashStmt(c) {
     const t = T(), list = [], lastBy = {};
     for (const cc of t.currencies) cashMoves(cc).forEach((x, i) => { list.push({ ...x, c: cc, i }); lastBy[cc] = x.bal; });
     list.sort((a, b) => b.op.at - a.op.at || b.i - a.i);
+    const ac = addCum(list, (x) => x.op.at, (x) => (x.count != null ? 0 : x.v));
     showPanel(`<h2>حركة الخزنة — كل العملات</h2>${chips}
       <div class="mc-sum cashall">${Object.entries(lastBy).map(([cc, v]) => `<bdi>${cur(cc)} ${money(v)}</bdi>`).join('') || '—'}</div>
-      <p class="sub">كل العمليات بكل العملات، الأحدث أولاً، وكل مبلغ بعملته ورصيد تلك العملة بعده. للقراءة فقط.</p>
+      ${list.length ? `<p class="cumtot">المجموع ≈ <b>${esc(cumTxt(list[0], ac))}</b></p>` : ''}
+      <p class="sub">كل العمليات بكل العملات، الأحدث أولاً. كل مبلغ بعملته، والرصيد التراكمي ب${curName(ac)} بسعر الخزنة. للقراءة فقط.</p>
       <ul class="list">${list.map((x) => x.count != null
         ? `<li class="st carry" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">جرد ${esc(isoCode(x.c))}: عددتُ ${money(x.count)}</div>
             <div class="sub">${dateTime(x.op.at).slice(5)} · ${x.diff ? (x.diff > 0 ? 'زائد ' : 'ناقص ') + money(Math.abs(x.diff)) : 'مطابق ✓'}</div></div>
-            <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${money(x.bal)} <small>${esc(code(x.c))}</small></div></div></li>`
+            <div class="st-amt"><div class="sub">الرصيد</div><div class="num">${esc(cumTxt(x, ac))}</div></div></li>`
         : `<li class="st" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">${esc(x.title)}</div>
             <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
             <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} <small>${esc(code(x.c))}</small></div>
-            <div class="sub num">${money(x.bal)} ${esc(code(x.c))}</div></div></li>`).join('') || '<li class="empty">لا توجد حركة.</li>'}</ul>
+            <div class="sub num">الرصيد ${esc(cumTxt(x, ac))}</div></div></li>`).join('') || '<li class="empty">لا توجد حركة.</li>'}</ul>
       <button class="btn" data-act="closeSheet">إغلاق</button>`);
     return;
   }

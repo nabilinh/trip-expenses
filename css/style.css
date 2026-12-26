@@ -308,7 +308,7 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .cash .cstm { min-height: 34px; font-size: 13px; }
 .srow .gt { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted, #666); margin-top: -4px; }
 .srow .gt b { font-size: 13px; font-weight: 700; color: var(--ink, inherit); }
-.st .src { font-size: 12px; color: var(--muted, #888); opacity: .8; margin-top: 2px; }
+.st .src { font-size: 14px; font-weight: 700; color: var(--ink, #222); margin-top: 3px; }
 .subhead { font-size: 13px; color: var(--muted, #777); margin: 10px 2px 4px; }
 .cardview { overflow: auto; border-radius: 12px; border: 1px solid var(--line); max-height: 70vh; }
 .cardview img { display: block; width: 100%; cursor: zoom-in; }
@@ -326,3 +326,5 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .pocket .srow.sub2 b { font-size: 16px; font-weight: 700; color: var(--ink, inherit); }
 .pocket .srow.big span { font-weight: 800; }
 .pocket .srow.big b { color: var(--brand); font-size: 22px; }
+.cumtot { margin: 4px 0; font-size: 15px; }
+.cumtot b { font-size: 18px; }
