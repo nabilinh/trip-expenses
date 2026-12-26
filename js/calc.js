@@ -338,9 +338,11 @@ export function statement(trip, id) {
   const pick = (note, desc, tag) => note
     ? [note, [tag, desc].filter(Boolean).join(' · ')]
     : [desc, tag];
+  // غير المصروف: نوع العملية أولاً، ثم الملاحظة
+  const pickT = (note, desc, tag) => [note ? `${desc} — ${note}` : desc, tag];
   for (const op of [...trip.ops].sort((a, b) => a.at - b.at)) {
     opId = op.id;
-    if (op.type === 'receipt' && op.from === id) add(op.currency, op.at, ...pick(op.note, 'أعطاني', ''), 0, toC(op.amount));
+    if (op.type === 'receipt' && op.from === id) add(op.currency, op.at, ...pickT(op.note, 'استلام', ''), 0, toC(op.amount));
     if (op.type === 'expense') {
       const desc = op.desc || 'مصروف';
       const custom = !!(op.custom || op.common);
@@ -357,8 +359,8 @@ export function statement(trip, id) {
     if (op.type === 'exchange' && !PI.pot.has(op.id)) {
       const { sf, st } = exParts(trip, op);
       if (sf[id]) {
-        add(op.fromCurrency, op.at, ...pick(op.note, `صرف إلى ${code(op.toCurrency)}`, ''), sf[id], 0);
-        add(op.toCurrency, op.at, ...pick(op.note, `صرف من ${code(op.fromCurrency)}`, ''), 0, st[id]);
+        add(op.fromCurrency, op.at, ...pickT(op.note, `صرف إلى ${code(op.toCurrency)}`, ''), sf[id], 0);
+        add(op.toCurrency, op.at, ...pickT(op.note, `صرف من ${code(op.fromCurrency)}`, ''), 0, st[id]);
       }
     }
     if (op.type === 'payout' && op.purpose !== 'advance' && op.to === id) {
@@ -367,17 +369,17 @@ export function statement(trip, id) {
       // بعملة غير عملة الرصيد: العنوان يذكر ما أخذه فعلاً، والسطر الثاني من أي رصيد خُصم
       const fx = mc !== op.currency;
       const got = `${Number(op.amount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.currency)}`;
-      add(mc, op.at, ...pick(op.note, fx ? `أخذ ${got} نقداً` : 'أخذه نقداً', fx ? `خُصم من رصيده بـ${code(mc)}` : orig), mv, 0);
+      add(mc, op.at, ...pickT(op.note, fx ? `أخذ ${got} نقداً` : 'أخذه نقداً', fx ? `خُصم من رصيده بـ${code(mc)}` : orig), mv, 0);
     }
     if (op.type === 'convert' && op.from === id) {
       const lbl = `تحويل ${Number(op.fromAmount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.fromCurrency)} ← ${Number(op.toAmount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.toCurrency)}`;
-      add(op.fromCurrency, op.at, ...pick(op.note, lbl, ''), toC(op.fromAmount), 0);
-      add(op.toCurrency, op.at, ...pick(op.note, lbl, ''), 0, toC(op.toAmount));
+      add(op.fromCurrency, op.at, ...pickT(op.note, lbl, ''), toC(op.fromAmount), 0);
+      add(op.toCurrency, op.at, ...pickT(op.note, lbl, ''), 0, toC(op.toAmount));
     }
     if (op.type === 'settle') {
       const pn = name(op.payer);
-      if (op.payer === id) for (const [mid, v] of Object.entries(op.parts || {})) add(op.currency, op.at, ...pick(op.note, `تسوية مع ${name(mid)}`, ''), toC(v), 0);
-      else if ((op.parts || {})[id]) add(op.currency, op.at, ...pick(op.note, `تسوية ما دفعه ${pn} عنه`, ''), 0, toC(op.parts[id]));
+      if (op.payer === id) for (const [mid, v] of Object.entries(op.parts || {})) add(op.currency, op.at, ...pickT(op.note, `تسوية مع ${name(mid)}`, ''), toC(v), 0);
+      else if ((op.parts || {})[id]) add(op.currency, op.at, ...pickT(op.note, `تسوية ما دفعه ${pn} عنه`, ''), 0, toC(op.parts[id]));
     }
     if (op.type === 'transfer') {
       const nt = op.note ? ' — ' + op.note : '';
