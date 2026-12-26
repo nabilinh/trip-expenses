@@ -506,8 +506,8 @@ function openTrustAll(id) {
     <ul class="list">${list.map(({ o, v, bal, tr }) => {
       const title = o.type === 'trust_in' ? 'استلام (أول مرة)' : o.type === 'trust_add' ? 'استلام لها' : 'دفع منها';
       const c = tr.op.currency;
-      return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}</div>
-        <div class="sub">${dateTime(o.at).slice(5)} · من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}${o.note && o.type !== 'trust_in' ? ' · ' + esc(o.note) : ''}</div></div>
+      return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}${o.note && !title.includes(o.note) ? ' — ' + esc(o.note) : ''}</div>
+        <div class="sub">${dateTime(o.at).slice(5)} · من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}</div></div>
         <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} <small>${esc(code(c))}</small></div><div class="sub num">الباقي ${money(bal)} ${esc(code(c))}</div></div></li>`;
     }).join('') || '<li class="empty">لا توجد أمانات.</li>'}</ul>
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
@@ -523,8 +523,8 @@ function openTrust(id) {
   const list = rows.map((o) => {
     const v = (o.type === 'trust_out' ? -1 : 1) * toC(o.amount); bal += v;
     const title = o.type === 'trust_in' ? 'استلام (أول مرة)' : o.type === 'trust_add' ? 'استلام لها' : 'دفع منها';
-    return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}</div>
-      <div class="sub">${dateTime(o.at).slice(5)}${o.note ? ' · ' + esc(o.note) : ''}</div></div>
+    return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}${o.note ? ' — ' + esc(o.note) : ''}</div>
+      <div class="sub">${dateTime(o.at).slice(5)}</div></div>
       <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))}</div><div class="sub num">${money(bal)}</div></div></li>`;
   }).reverse().join('');
   showPanel(`<h2>أمانة من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}</h2>
