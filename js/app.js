@@ -384,6 +384,16 @@ function costHtml(r) {
     ${costBtns('__all')}</details>`;
 }
 // حركة الخزنة لعملة واحدة: كل ما دخل وخرج من النقد في يدي، والرصيد بعد كل عملية (للقراءة فقط)
+// القسمة تحت المصروف: «على 3 · لكل واحد 103.3 (نبيل 103.4)»، أو نصيب كل فرد إن اختلف
+function splitNote(t, op, label) {
+  const ps = {}; for (const p of partsOf(t, op)) ps[p.id] = (ps[p.id] || 0) + p.cents;
+  const vs = Object.entries(ps);
+  if (vs.length < 2) return label;
+  const mn = Math.min(...vs.map(([, v]) => v)), mx = Math.max(...vs.map(([, v]) => v));
+  const odd = vs.filter(([, v]) => v !== mn);
+  const same = mx - mn <= 10 && odd.length < vs.length / 2 + 1;
+  return (/^على الكل/.test(label) ? `على ${vs.length}` : label) + (same ? ` · لكل واحد ${money(mn)}${odd.length ? ` (${odd.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، ')})` : ''}` : ': ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، '));
+}
 function cashMoves(c) {
   const t = T(), r = compute(t);
   const out = [];
@@ -395,17 +405,7 @@ function cashMoves(c) {
       case 'expense':
         if (op.currency !== c) break;
         note = 'على ' + stripTags(targetLabel(op));
-        { // القسمة: «على 3 · لكل واحد 20 SAR» أو نصيب كل فرد إن اختلف
-          const ps = {}; for (const p of partsOf(t, op)) ps[p.id] = (ps[p.id] || 0) + p.cents;
-          const vs = Object.entries(ps);
-          if (vs.length > 1) {
-            // قسمة متساوية (فرق القسمة 0.1 على واحد منهم يُذكر باسمه): «على 3 · لكل واحد 3.3 (نبيل 3.4)»
-            const mn = Math.min(...vs.map(([, v]) => v)), mx = Math.max(...vs.map(([, v]) => v));
-            const odd = vs.filter(([, v]) => v !== mn);
-            const same = mx - mn <= 10 && odd.length < vs.length / 2 + 1;
-            note = (/^على الكل/.test(note) ? `على ${vs.length}` : note) + (same ? ` · لكل واحد ${money(mn)}${odd.length ? ` (${odd.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، ')})` : ''}` : ': ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، '));
-          }
-        }
+        note = splitNote(t, op, note);
         if (op.paidBy) note += ' · من جيب ' + nameOf(op.paidBy) + ' — لا يمس الخزنة';
         else if (op.fromAdv) note += ' · من عُهدة ' + nameOf(op.fromAdv) + ' — لا يمس الخزنة';
         else v = -A(op.amount);
@@ -1587,7 +1587,7 @@ function opLine0(op, r) {
       return { title: `تسوية مع ${nameOf(op.payer)}`, sub: [Object.entries(op.parts || {}).map(([id, x]) => `${nameOf(id)} ${money(toC(x))}`).join('، '), op.note].filter(Boolean).join(' · '),
         amt: `${money(v)} ${cur(op.currency)}`, cls: 'muted' };
     }
-    case 'expense': return { title: op.desc || op.cat || 'مصروف', sub: `${op.cat && op.desc ? op.cat + ' · ' : ''}على ${targetLabel(op)}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}${op.fromAdv ? ` · من عُهدة ${nameOf(op.fromAdv)}` : ''}`, amt: toC(op.amount) < 0 ? `+${money(-toC(op.amount))} ${cur(op.currency)}` : `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: toC(op.amount) < 0 ? 'pos' : 'neg' };
+    case 'expense': return { title: op.desc || op.cat || 'مصروف', sub: `${op.cat && op.desc ? op.cat + ' · ' : ''}${op.mode === 'later' ? 'على ' + targetLabel(op) : splitNote(T(), op, 'على ' + targetLabel(op))}${op.paidBy ? ` · دفعه ${nameOf(op.paidBy)} من جيبه` : ''}${op.fromAdv ? ` · من عُهدة ${nameOf(op.fromAdv)}` : ''}`, amt: toC(op.amount) < 0 ? `+${money(-toC(op.amount))} ${cur(op.currency)}` : `−${money(toC(op.amount))} ${cur(op.currency)}`, cls: toC(op.amount) < 0 ? 'pos' : 'neg' };
     case 'receipt': return { title: `استلام من ${nameOf(op.from)}`, sub: '', amt: `+${money(toC(op.amount))} ${cur(op.currency)}`, cls: 'pos' };
     case 'exchange': return {
       title: `${money(toC(op.fromAmount))} ${cur(op.fromCurrency)} ← ${money(toC(op.toAmount))} ${cur(op.toCurrency)}`,
