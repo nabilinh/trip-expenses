@@ -1320,7 +1320,7 @@ function costData(id) {
   let cum = 0; const cums = [];
   for (const w of [...rows].reverse()) { if (w.d != null) cum += w.d; cums.unshift(cum); }
   return { head: `تكلفة الرحلة على ${nameOf(id)}`, total: `المجموع: ${money(x.total)} ${code(acct)} · المشترك ${money(x.shared)} · الخاص ${money(x.own)}`,
-    rows: rows.map((w, i) => ({ title: w.title, info: [dateTime(w.op.at).slice(5), COST_TAG[w.key] + (w.key === 'some' ? stripTags(w.with) : '')].join(' · '),
+    rows: rows.map((w, i) => ({ title: w.title, info: [dateTime(w.op.at).slice(5), COST_TAG[w.key] + (w.key === 'some' ? stripTags(w.with) : ''), w.op.type === 'expense' ? opDetail(w.op, id, '', w.c) : ''].filter(Boolean).join(' · '),
       amt: `${money(w.v)} ${code(w.c)}${w.c !== acct ? ` = ${w.d == null ? 'بلا سعر' : money(w.d) + ' ' + code(acct)}` : ''}`, bal: `${money(cums[i])} ${code(acct)}`, v: -1 })) };
 }
 function costText(id) {
@@ -1345,7 +1345,7 @@ function openCost(id) {
   const tag = { shared: 'نصيبه من المشترك (الكل)', some: 'خاص — مع ', personal: 'خاص به وحده', cash: 'خاص — نقد' };
   const byCur = localStorage.getItem('costByCur') === '1';
   const li = (w) => `<li class="st" data-act="opOpen" data-id="${esc(w.op.id)}"><div class="grow"><div class="st-title">${esc(w.title)}</div>
-      <div class="sub">${dateTime(w.op.at).slice(5)} · ${tag[w.key]}${w.key === 'some' ? esc(w.with) : ''}${w.c !== r.pot.acct ? ` · ${money(w.v)} ${code(w.c)}` : ''}</div></div>
+      <div class="sub">${dateTime(w.op.at).slice(5)} · ${tag[w.key]}${w.key === 'some' ? esc(w.with) : ''}${w.op.type === 'expense' && opDetail(w.op, id, '', w.c) ? ' · ' + esc(opDetail(w.op, id, '', w.c)) : ''}${w.c !== r.pot.acct ? ` · ${money(w.v)} ${code(w.c)}` : ''}</div></div>
       <div class="st-amt"><div class="num">${w.d == null ? '—' : money(w.d)}</div></div></li>`;
   const gm = {};
   for (const w of rows) (gm[w.c] ??= []).push(w);
