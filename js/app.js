@@ -395,6 +395,14 @@ function cashMoves(c) {
       case 'expense':
         if (op.currency !== c) break;
         note = 'على ' + stripTags(targetLabel(op));
+        { // القسمة: «على 3 · لكل واحد 20 SAR» أو نصيب كل فرد إن اختلف
+          const ps = {}; for (const p of partsOf(t, op)) ps[p.id] = (ps[p.id] || 0) + p.cents;
+          const vs = Object.entries(ps);
+          if (vs.length > 1) {
+            const same = vs.every(([, v]) => Math.abs(v - vs[0][1]) <= 1);
+            note += same ? ` (${vs.length}) · لكل واحد ${money(vs[0][1])} ${code(c)}` : ' · ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، ') + ` ${code(c)}`;
+          }
+        }
         if (op.paidBy) note += ' · من جيب ' + nameOf(op.paidBy) + ' — لا يمس الخزنة';
         else if (op.fromAdv) note += ' · من عُهدة ' + nameOf(op.fromAdv) + ' — لا يمس الخزنة';
         else v = -A(op.amount);
@@ -808,7 +816,7 @@ function cardSpec(id, c) {
     const mv = movesIn(id, c);
     if (mv.length) {
       const R = (v) => Math.round(v / 10) * 10;
-      spec.sections.push({ head: `الحركة بالتفصيل (${code(c)}) — الأحدث أولاً`, headVal: '', headColor: '', rows: mv.map((e) => {
+      spec.sections.push({ head: `الحركة محوّلة إلى ${code(c)} للعرض — الأحدث أولاً`, headVal: '', headColor: '', rows: mv.map((e) => {
         const l = opLine(e.op, r);
         const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)}`).join(' + ');
         const v = R(e.v);
@@ -1253,7 +1261,7 @@ function movesHtml(id, c) {
   const r = compute(T());
   const R = (v) => Math.round(v / 10) * 10;
   return `<div class="st-head"><span>الحركة بالتفصيل — ب${esc(curName(c))} ${cur(c)}</span></div>
-    <p class="hint">كل عملية محوّلة إلى ${esc(code(c))} بسعر الخزنة، والرصيد بعدها. الأحدث أولاً. «+» لك، «−» عليك.</p>
+    <p class="hint">هذا عرض فقط: كل عملية محوّلة إلى ${esc(code(c))} بسعر الخزنة حتى يُقرأ الحساب بعملة واحدة. رصيده الحقيقي يبقى في كل عملة كما هو، ولا يُخصم شيء من عملة أخرى. الأحدث أولاً. «+» لك، «−» عليك.</p>
     <ul class="list">${rows.map((e) => {
       const l = opLine(e.op, r);
       const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `\u2068${money(Math.abs(v))} ${code(cc)}\u2069`).join(' + ');
@@ -1281,7 +1289,7 @@ function simpleText(id, c) {
   const mv = movesIn(id, c);
   if (mv.length) {
     const R = (v) => Math.round(v / 10) * 10;
-    out.push('━━━━━━━━━━', `*الحركة بالتفصيل (${code(c)})*`, '_الأحدث أولاً_', '');
+    out.push('━━━━━━━━━━', `*الحركة بالتفصيل (${code(c)})*`, `_كل عملية محوّلة إلى ${code(c)} للعرض فقط · الأحدث أولاً_`, '');
     for (const e of mv) {
       const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)}`).join(' + ');
       const v = R(e.v), b = R(e.bal), ti = titleFor(e.op, id, r);
