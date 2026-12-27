@@ -399,8 +399,11 @@ function cashMoves(c) {
           const ps = {}; for (const p of partsOf(t, op)) ps[p.id] = (ps[p.id] || 0) + p.cents;
           const vs = Object.entries(ps);
           if (vs.length > 1) {
-            const same = vs.every(([, v]) => Math.abs(v - vs[0][1]) <= 1);
-            note = (/^على الكل/.test(note) ? `على ${vs.length}` : note) + (same ? ` · لكل واحد ${money(vs[0][1])}` : ': ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، '));
+            // قسمة متساوية (فرق القسمة 0.1 على واحد منهم يُذكر باسمه): «على 3 · لكل واحد 3.3 (نبيل 3.4)»
+            const mn = Math.min(...vs.map(([, v]) => v)), mx = Math.max(...vs.map(([, v]) => v));
+            const odd = vs.filter(([, v]) => v !== mn);
+            const same = mx - mn <= 10 && odd.length < vs.length / 2 + 1;
+            note = (/^على الكل/.test(note) ? `على ${vs.length}` : note) + (same ? ` · لكل واحد ${money(mn)}${odd.length ? ` (${odd.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، ')})` : ''}` : ': ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، '));
           }
         }
         if (op.paidBy) note += ' · من جيب ' + nameOf(op.paidBy) + ' — لا يمس الخزنة';
