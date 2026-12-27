@@ -1215,8 +1215,11 @@ function opDetail(op, id, orig) {
     const whole = `المصروف كله ${money(toC(op.amount))} ${code(op.currency)}`;
     if (mine.length) {
       const n = new Set(parts.map((p) => p.id)).size;
-      const tag = (op.custom || op.common) ? (mine[0].key === 'shared' ? 'نصيبه من المشترك' : 'خاص به') : n > 1 ? `نصيبه من ${n}` : 'خاص به وحده';
-      return `${tag} · ${whole}`;
+      const my = mine.reduce((a, p) => a + p.cents, 0), tot = toC(op.amount), cc = code(op.currency);
+      // «نصيبه 20 SAR من 60 SAR (على 3)» حتى يرى الفرد القسمة كاملة
+      if (!(op.custom || op.common) && n > 1) return `نصيبه ${money(my)} ${cc} من ${money(tot)} ${cc} (على ${n})`;
+      if (!(op.custom || op.common)) return `خاص به وحده: ${money(tot)} ${cc}`;
+      return `${mine[0].key === 'shared' ? 'نصيبه من المشترك' : 'خاص به'} ${money(my)} ${cc} من ${money(tot)} ${cc}`;
     }
     if (op.paidBy === id) return `دفعه من جيبه · ${whole}`;
   }
