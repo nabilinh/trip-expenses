@@ -400,7 +400,7 @@ function cashMoves(c) {
           const vs = Object.entries(ps);
           if (vs.length > 1) {
             const same = vs.every(([, v]) => Math.abs(v - vs[0][1]) <= 1);
-            note += same ? ` (${vs.length}) · لكل واحد ${money(vs[0][1])}` : ' · ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، ');
+            note = (/^على الكل/.test(note) ? `على ${vs.length}` : note) + (same ? ` · لكل واحد ${money(vs[0][1])}` : ': ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، '));
           }
         }
         if (op.paidBy) note += ' · من جيب ' + nameOf(op.paidBy) + ' — لا يمس الخزنة';
@@ -509,7 +509,7 @@ function openCashStmt(c) {
       : `<li class="st" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">${esc(x.title)}</div>
           <div class="sub">${dateTime(x.op.at).slice(5)}${x.op.note && x.op.type === 'expense' ? ' · ' + esc(x.op.note) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
           <div class="st-amt"><div class="num ${x.v < 0 ? 'neg' : x.v > 0 ? 'pos' : 'sub'}">${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'}</div>
-          <div class="sub num">${money(x.bal)}</div></div></li>`).join('')}</ul>
+          <div class="sub num">الرصيد ${money(x.bal)}</div></div></li>`).join('')}</ul>
     ${cashBtns(c)}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
 }
