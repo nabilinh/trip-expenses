@@ -548,18 +548,18 @@ function trustData(id) {
   const head = one ? `أمانة من ${one.op.from || '—'} إلى ${one.op.to || '—'}` : 'كل الأمانات بالتاريخ';
   const total = one ? `الباقي: ${money(one.remaining)} ${code(one.op.currency)} · استُلم ${money(one.amount + one.added)} · سُلّم ${money(one.delivered)}` : '';
   return { head, total, rows: list.map(({ o, v, bal, tr }) => ({ o, v, title: trTitle(o), info: [dateTime(o.at).slice(5), one ? '' : `من ${tr.op.from || '—'} إلى ${tr.op.to || '—'}`].filter(Boolean).join(' · '),
-    amt: `${v < 0 ? '−' : '+'}${money(Math.abs(v))} ${code(tr.op.currency)}`, bal: `${money(bal)} ${code(tr.op.currency)}` })) };
+    amt: `${v < 0 ? '−' : '+'}${money(Math.abs(v))} ${code(tr.op.currency)}`, bal: money(bal) })) };
 }
 function trustText(id) {
   const d = trustData(id);
-  const L = [`📦 حركة الأمانة — ${T().name}`, `${d.head} · حتى ${dateTime(Date.now())}`, d.total ? `*${d.total}*` : '', '_الأحدث أولاً · الرصيد = باقي الأمانة_', ''];
-  for (const x of d.rows) L.push(waCard(x.title, x.info, x.amt, x.bal));
+  const L = [`📦 حركة الأمانة — ${T().name}`, `${d.head} · حتى ${dateTime(Date.now())}`, d.total ? `*${d.total}*` : '', '_الأحدث أولاً · «الباقي» = ما بقي من الأمانة بعد العملية_', ''];
+  for (const x of d.rows) L.push(waCard(x.title, x.info, x.amt, x.bal, 'الباقي'));
   return isoT(L.join('\n'));
 }
 function trustSpec(id) {
   const d = trustData(id);
   return { title: 'حركة الأمانة', sub: `${T().name} · ${dateTime(Date.now())}`, badge: id === '__all' ? 'كل الأمانات' : '', total: null, notes: [d.total].filter(Boolean),
-    sections: [{ head: `${d.head} — الأحدث أولاً`, headVal: '', headColor: '', rows: d.rows.map((x) => ({ label: x.title, sub: x.info, value: x.amt, color: x.v < 0 ? 'neg' : 'pos', bal: x.bal })) }] };
+    sections: [{ head: `${d.head} — الأحدث أولاً`, headVal: '', headColor: '', rows: d.rows.map((x) => ({ label: x.title, sub: x.info, value: x.amt, color: x.v < 0 ? 'neg' : 'pos', bal: x.bal, balLab: 'الباقي' })) }] };
 }
 const trustBtns = (id) => `<div class="actions three"><button class="btn primary" data-act="trustCopy" data-c="${esc(id)}">نسخ (واتساب)</button>
     <button class="btn" data-act="viewCard" data-id="__trust" data-c="${esc(id)}">👁️ فتح PDF</button>
@@ -585,7 +585,7 @@ function openTrustAll(id) {
       const c = tr.op.currency;
       return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}${o.note && !title.includes(o.note) ? ' — ' + esc(o.note) : ''}</div>
         <div class="sub">${dateTime(o.at).slice(5)} · من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}</div></div>
-        <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} <small>${esc(code(c))}</small></div><div class="sub num">الباقي ${money(bal)} ${esc(code(c))}</div></div></li>`;
+        <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} <small>${esc(code(c))}</small></div><div class="sub num">الباقي ${money(bal)}</div></div></li>`;
     }).join('') || '<li class="empty">لا توجد أمانات.</li>'}</ul>
     ${trustBtns('__all')}
     <button class="btn" data-act="closeSheet">إغلاق</button>`);
@@ -603,7 +603,7 @@ function openTrust(id) {
     const title = o.type === 'trust_in' ? 'استلام (أول مرة)' : o.type === 'trust_add' ? 'استلام لها' : 'دفع منها';
     return `<li class="st" data-act="opOpen" data-id="${esc(o.id)}"><div class="grow"><div class="st-title">${title}${o.note ? ' — ' + esc(o.note) : ''}</div>
       <div class="sub">${dateTime(o.at).slice(5)}</div></div>
-      <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))}</div><div class="sub num">${money(bal)}</div></div></li>`;
+      <div class="st-amt"><div class="num ${v < 0 ? 'neg' : 'pos'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))}</div><div class="sub num">الباقي ${money(bal)}</div></div></li>`;
   }).reverse().join('');
   showPanel(`<h2>أمانة من ${esc(tr.op.from || '—')} إلى ${esc(tr.op.to || '—')}</h2>
     <div class="chips"><button class="chip" aria-pressed="true">هذه الأمانة</button>
