@@ -1232,6 +1232,8 @@ function opDetail(op, id, orig) {
     if (op.paidBy === id) return `دفعه من جيبه · ${whole}`;
   }
   if (op.type === 'payout' && op.to === id && op.dCur && op.dCur !== op.currency) return `خُصم من رصيده ${money(toC(op.dAmount))} ${code(op.dCur)}`;
+  // «أخذ 60 SAR نقداً»: المبلغ الأصلي مكتوب في العنوان نفسه، فلا يُكرَّر
+  if (op.type === 'payout' && op.to === id) return '';
   return orig ? `المبلغ الأصلي ${orig}` : '';
 }
 function movesIn(id, c) {
