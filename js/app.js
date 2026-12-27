@@ -2885,7 +2885,7 @@ function summaryText() {
     L.push('', '━━━━━━━━━━', '*📦 أمانات لم تُسلَّم*');
     for (const x of pend) L.push(`• من ${x.op.from || '—'} إلى ${x.op.to || '—'}: ${money(x.remaining)} ${code(x.op.currency)}`);
   }
-  return isoT(L.join('\n'));
+  return isoT(L.join('\n').replace(/\n{3,}/g, '\n\n'));
 }
 
 function csvText() {
