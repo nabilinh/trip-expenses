@@ -1103,7 +1103,7 @@ function origOps(x, id) {
   const r = compute(T());
   const rows = [...m.values()].sort((a, b) => a.op.at - b.op.at);
   let bal = 0;
-  for (const e of rows) { bal += e.v; e.bal = bal; e.what = [...e.what].join('، '); e.title = titleFor(e.op, id, r); e.det = opDetail(e.op, id, ''); }
+  for (const e of rows) { bal += e.v; e.bal = bal; e.title = titleFor(e.op, id, r); e.what = [...e.what].filter((w) => !(w === 'أخذتَ نقداً' && e.title.startsWith('أخذ '))).join('، '); e.det = opDetail(e.op, id, ''); }
   return rows.reverse();
 }
 const byDate = () => localStorage.getItem('stByDate') === '1';
