@@ -370,7 +370,7 @@ export function statement(trip, id) {
       // بعملة غير عملة الرصيد: العنوان يذكر ما أخذه فعلاً، والسطر الثاني من أي رصيد خُصم
       const fx = mc !== op.currency;
       const got = `${Number(op.amount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.currency)}`;
-      add(mc, op.at, ...pickT(op.note, fx ? `أخذ ${got} نقداً` : 'أخذه نقداً', fx ? `خُصم من رصيده بـ${code(mc)}` : orig), mv, 0);
+      add(mc, op.at, ...pickT(op.note, `أخذ ${got} نقداً`, fx ? `خُصم من رصيده بـ${code(mc)}` : ''), mv, 0); // المبلغ في العنوان، فلا يُكرَّر تحته
     }
     if (op.type === 'convert' && op.from === id) {
       const lbl = `تحويل ${Number(op.fromAmount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.fromCurrency)} ← ${Number(op.toAmount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.toCurrency)}`;
