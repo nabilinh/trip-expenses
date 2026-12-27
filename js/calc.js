@@ -12,12 +12,14 @@ export function split(cents, ids, seed = 0) {
   const n = ids.length;
   if (!n) return out;
   if (cents < 0) { const pos = split(-cents, ids, seed); for (const id in pos) out[id] = -pos[id]; return out; }
-  const units = Math.round(cents / 100);
+  // القسمة بدقة رقم واحد بعد الفاصلة (10 من المئة): 10 على 3 = 3.4 و3.3 و3.3
+  const U = 10;
+  const units = Math.round(cents / U);
   const base = Math.trunc(units / n);
   const rest = units - base * n;
   const start = Math.abs(Math.trunc(seed)) % n;
   ids.forEach((id, i) => {
-    out[id] = (base + ((i - start + n) % n < rest ? 1 : 0)) * 100;
+    out[id] = (base + ((i - start + n) % n < rest ? 1 : 0)) * U;
   });
   return out;
 }
@@ -29,13 +31,14 @@ export function splitBy(cents, weights) {
   const ids = Object.keys(weights).filter((id) => weights[id] > 0);
   const W = ids.reduce((a, id) => a + weights[id], 0);
   if (!W) return out;
-  const units = Math.round(cents / 100);
+  const U = 10;
+  const units = Math.round(cents / U);
   const raw = ids.map((id) => [id, (units * weights[id]) / W]);
   let left = units;
   for (const [id, x] of raw) { out[id] = Math.floor(x); left -= out[id]; }
   raw.sort((a, b) => (b[1] - Math.floor(b[1])) - (a[1] - Math.floor(a[1])));
   for (let i = 0; i < left; i++) out[raw[i % raw.length][0]] += 1;
-  for (const id in out) out[id] *= 100;
+  for (const id in out) out[id] *= U;
   return out;
 }
 
@@ -126,7 +129,7 @@ export function potInfo(trip) {
 export function compute(trip) {
   const PI = potInfo(trip);
   // نصيب من مال الخزنة بعملة مشتراة ⇐ بعملة الحساب بسعر الشراء
-  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100] : [c, cents];
+  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 10) * 10] : [c, cents];
   const cash = {};   // cash[عملة]
   const mem = {};    // mem[فرد][عملة]
   const trusts = {}; // الأمانات: id → {op, delivered}
@@ -275,7 +278,7 @@ export function compute(trip) {
     }
     if (!Object.keys(paid[p]).length) delete paid[p];
   }
-  for (const c in PI.rate) if (cash[c]) cash[c].potValue = Math.round((cash[c].trip * PI.rate[c]) / 100) * 100;
+  for (const c in PI.rate) if (cash[c]) cash[c].potValue = Math.round((cash[c].trip * PI.rate[c]) / 10) * 10;
   // الصافي بعملة الحساب: كل العملات بسعر الخزنة؛ ما لا سعر له يبقى منفصلاً
   const net = {};
   for (const id in mem) {
@@ -284,7 +287,7 @@ export function compute(trip) {
       const b = mem[id][c].balance;
       if (!b) continue;
       if (c === PI.acct) v += b;
-      else if (PI.rate[c]) v += Math.round((b * PI.rate[c]) / 100) * 100;
+      else if (PI.rate[c]) v += Math.round((b * PI.rate[c]) / 10) * 10;
       else rest[c] = b;
     }
     net[id] = { v, rest };
@@ -330,7 +333,7 @@ export function currencyUsed(trip, c) {
 // title = الملاحظة إن وُجدت (هي الأهم)، وإلا الوصف؛ sub = الوصف ونوع النصيب
 export function statement(trip, id) {
   const PI = potInfo(trip);
-  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 100) * 100, `${(cents / 100).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(c)}`] : [c, cents, ''];
+  const conv = (c, cents) => PI.rate[c] ? [PI.acct, Math.round((cents * PI.rate[c]) / 10) * 10, `${(cents / 100).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(c)}`] : [c, cents, ''];
   const out = {};
   let opId = null;
   const add = (c, at, title, sub, debit, credit) => { if (debit < 0) { credit += -debit; debit = 0; } if (credit < 0) { debit += -credit; credit = 0; } (out[c] ??= []).push({ at, title, sub, debit, credit, opId }); };
