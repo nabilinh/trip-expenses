@@ -400,7 +400,7 @@ function cashMoves(c) {
           const vs = Object.entries(ps);
           if (vs.length > 1) {
             const same = vs.every(([, v]) => Math.abs(v - vs[0][1]) <= 1);
-            note += same ? ` (${vs.length}) · لكل واحد ${money(vs[0][1])} ${code(c)}` : ' · ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، ') + ` ${code(c)}`;
+            note += same ? ` (${vs.length}) · لكل واحد ${money(vs[0][1])}` : ' · ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، ');
           }
         }
         if (op.paidBy) note += ' · من جيب ' + nameOf(op.paidBy) + ' — لا يمس الخزنة';
@@ -448,7 +448,7 @@ function cashData(c) {
     for (const cc of t.currencies) cashMoves(cc).forEach((x, i) => list.push({ ...x, c: cc, i }));
     list.sort((a, b) => b.op.at - a.op.at || b.i - a.i);
     const ac = addCum(list, (x) => x.op.at, (x) => (x.count != null ? 0 : x.v));
-    return { head: 'كل العملات بالتاريخ', rows: list.map((x) => ({ x, bal: cumTxt(x, ac), amt: x.count != null ? '' : `${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} ${code(x.c)}` })), total: list.length ? `المجموع ≈ ${cumTxt(list[0], ac)}` : '' };
+    return { head: 'كل العملات بالتاريخ', rows: list.map((x) => ({ x, bal: cumTxt(x, ac), amt: x.count != null ? '' : `${x.v ? (x.v > 0 ? '+' : '−') + money(Math.abs(x.v)) : '0'} ${code(x.c)}` })), total: list.length ? `المجموع ≈ ${cumTxt(list[0], ac, true)}` : '' };
   }
   const rows = cashMoves(c);
   const last = rows.length ? rows[rows.length - 1].bal : 0;
@@ -482,7 +482,7 @@ function openCashStmt(c) {
     const ac = addCum(list, (x) => x.op.at, (x) => (x.count != null ? 0 : x.v));
     showPanel(`<h2>حركة الخزنة — كل العملات</h2>${chips}
       <div class="mc-sum cashall">${Object.entries(lastBy).map(([cc, v]) => `<bdi>${cur(cc)} ${money(v)}</bdi>`).join('') || '—'}</div>
-      ${list.length ? `<p class="cumtot">المجموع ≈ <b>${esc(cumTxt(list[0], ac))}</b></p>` : ''}
+      ${list.length ? `<p class="cumtot">المجموع ≈ <b>${esc(cumTxt(list[0], ac, true))}</b></p>` : ''}
       <p class="sub">كل العمليات بكل العملات، الأحدث أولاً. كل مبلغ بعملته، والرصيد التراكمي ب${curName(ac)} بسعر الخزنة. للقراءة فقط.</p>
       <ul class="list">${list.map((x) => x.count != null
         ? `<li class="st carry" data-act="opOpen" data-id="${esc(x.op.id)}"><div class="grow"><div class="st-title">جرد ${esc(code(x.c))}: عددتُ ${money(x.count)}</div>
@@ -820,7 +820,7 @@ function cardSpec(id, c) {
         const l = opLine(e.op, r);
         const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)}`).join(' + ');
         const v = R(e.v);
-        return { label: titleFor(e.op, id, r), sub: [dateTime(e.op.at).slice(5), typeTag(e.op, titleFor(e.op, id, r)), opDetail(e.op, id, o), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
+        return { label: titleFor(e.op, id, r), sub: [dateTime(e.op.at).slice(5), typeTag(e.op, titleFor(e.op, id, r)), opDetail(e.op, id, o, c), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
           value: v ? `${v > 0 ? '+' : '−'}${money(Math.abs(v))} ${code(c)}` : '—', color: v < 0 ? 'neg' : v > 0 ? 'pos' : '', bal: `${R(e.bal) < 0 ? '−' : ''}${money(Math.abs(R(e.bal)))} ${code(c)}` };
       }) });
     }
@@ -1103,7 +1103,7 @@ function origOps(x, id) {
   const r = compute(T());
   const rows = [...m.values()].sort((a, b) => a.op.at - b.op.at);
   let bal = 0;
-  for (const e of rows) { bal += e.v; e.bal = bal; e.title = titleFor(e.op, id, r); e.what = [...e.what].filter((w) => !(w === 'أخذتَ نقداً' && e.title.startsWith('أخذ '))).join('، '); e.det = opDetail(e.op, id, ''); }
+  for (const e of rows) { bal += e.v; e.bal = bal; e.title = titleFor(e.op, id, r); e.what = [...e.what].filter((w) => !(w === 'أخذتَ نقداً' && e.title.startsWith('أخذ '))).join('، '); e.det = opDetail(e.op, id, '', e.op.currency); }
   return rows.reverse();
 }
 const byDate = () => localStorage.getItem('stByDate') === '1';
@@ -1121,7 +1121,8 @@ function addCum(list, atOf, vOf) {
   }
   return acct;
 }
-const cumTxt = (x, acct) => `${x.cum < 0 ? '−' : ''}${money(Math.abs(x.cum))} ${code(acct)}${x.miss ? ' (بلا سعر)' : ''}`;
+// الرصيد التراكمي في السطور رقم فقط (عملته مكتوبة مرة في عنوان القسم)، وفي المجموع بعملته
+const cumTxt = (x, acct, withCode = false) => `${x.cum < 0 ? '−' : ''}${money(Math.abs(x.cum))}${withCode ? ' ' + code(acct) : ''}${x.miss ? ' (بلا سعر)' : ''}`;
 function origAll(id, blocks) {
   const all = [];
   for (const x of blocks) origOps(x, id).forEach((e, i) => all.push({ ...e, c: x.c, i }));
@@ -1217,19 +1218,18 @@ function titleFor(op, id, r) {
 }
 // نوع العملية في السطر الثاني، إلا إذا كان العنوان يبدأ به
 const typeTag = (op, title) => { const ty = TYPES[op.type] || ''; return ty && String(title).startsWith(ty) ? '' : ty; };
-function opDetail(op, id, orig) {
+function opDetail(op, id, orig, c) {
+  // c = عملة العرض: إن كانت هي عملة المصروف فلا يُكرَّر رمزها، ونصيبه هو المبلغ نفسه فلا يُكتب
+  const cc = c && c === op.currency ? '' : ' ' + code(op.currency);
   if (op.type === 'expense') {
     const t = T(), parts = partsOf(t, op), mine = parts.filter((p) => p.id === id);
-    const whole = `المصروف كله ${money(toC(op.amount))} ${code(op.currency)}`;
+    const tot = toC(op.amount);
     if (mine.length) {
       const n = new Set(parts.map((p) => p.id)).size;
-      const my = mine.reduce((a, p) => a + p.cents, 0), tot = toC(op.amount), cc = code(op.currency);
-      // «نصيبه 20 SAR من 60 SAR (على 3)» حتى يرى الفرد القسمة كاملة
-      if (!(op.custom || op.common) && n > 1) return `نصيبه ${money(my)} ${cc} من ${money(tot)} ${cc} (على ${n})`;
-      if (!(op.custom || op.common)) return `خاص به وحده: ${money(tot)} ${cc}`;
-      return `${mine[0].key === 'shared' ? 'نصيبه من المشترك' : 'خاص به'} ${money(my)} ${cc} من ${money(tot)} ${cc}`;
+      if (!(op.custom || op.common)) return n > 1 ? `من ${money(tot)}${cc} على ${n}` : cc ? `المصروف ${money(tot)}${cc}` : '';
+      return `${mine[0].key === 'shared' ? 'نصيبه من المشترك' : 'خاص به'} · من ${money(tot)}${cc}`;
     }
-    if (op.paidBy === id) return `دفعه من جيبه · ${whole}`;
+    if (op.paidBy === id) return `دفعه من جيبه · المصروف كله ${money(tot)}${cc || ' ' + code(op.currency)}`;
   }
   if (op.type === 'payout' && op.to === id && op.dCur && op.dCur !== op.currency) return `خُصم من رصيده ${money(toC(op.dAmount))} ${code(op.dCur)}`;
   // «أخذ 60 SAR نقداً»: المبلغ الأصلي مكتوب في العنوان نفسه، فلا يُكرَّر
@@ -1271,7 +1271,7 @@ function movesHtml(id, c) {
       return `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow">
         <div class="st-title">${esc(titleFor(e.op, id, r))}</div>
         <div class="sub">${dateTime(e.op.at).slice(5)}${typeTag(e.op, titleFor(e.op, id, r)) ? ' · ' + esc(typeTag(e.op, titleFor(e.op, id, r))) : ''}</div>
-        ${(o || e.op.type === 'expense' || e.op.type === 'payout') && opDetail(e.op, id, o) ? `<div class="src">${esc(opDetail(e.op, id, o))}</div>` : ''}${e.miss.length ? `<div class="src">بلا سعر: ${esc(e.miss.join('، '))}</div>` : ''}</div>
+        ${(o || e.op.type === 'expense' || e.op.type === 'payout') && opDetail(e.op, id, o, c) ? `<div class="src">${esc(opDetail(e.op, id, o, c))}</div>` : ''}${e.miss.length ? `<div class="src">بلا سعر: ${esc(e.miss.join('، '))}</div>` : ''}</div>
         <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : 'sub'}">${v ? (v > 0 ? '+' : '−') + money(Math.abs(v)) : '—'}</div>
         <div class="sub num">${money(R(e.bal))}</div></div></li>`;
     }).join('')}</ul>`;
@@ -1295,7 +1295,7 @@ function simpleText(id, c) {
     for (const e of mv) {
       const o = Object.entries(e.orig).filter(([cc, v]) => v && cc !== c).map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)}`).join(' + ');
       const v = R(e.v), b = R(e.bal), ti = titleFor(e.op, id, r);
-      out.push(waCard(ti, [dateTime(e.op.at).slice(5), typeTag(e.op, ti), opDetail(e.op, id, o), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
+      out.push(waCard(ti, [dateTime(e.op.at).slice(5), typeTag(e.op, ti), opDetail(e.op, id, o, c), e.miss.length ? 'بلا سعر: ' + e.miss.join('، ') : ''].filter(Boolean).join(' · '),
         v ? `${v > 0 ? '+' : '−'}${money(Math.abs(v))} ${code(c)}` : '—', `${b < 0 ? '−' : ''}${money(Math.abs(b))} ${code(c)}`));
     }
   }
