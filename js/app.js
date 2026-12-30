@@ -1059,7 +1059,7 @@ function viewCard(id, c) {
     <div class="cardview"><img data-act="zoomCard" src="${cv.toDataURL('image/png')}" alt="الكشف"></div>
     <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="${esc(c)}">رجوع</button>
     <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="${esc(c)}">⬇️ حفظ PDF</button>
-    <button class="btn" data-act="sharePdf" data-id="${esc(id)}" data-c="${esc(c)}">📤 مشاركة PDF</button></div>`);
+    <button class="btn" data-act="sharePdf" data-id="${esc(id)}" data-c="${esc(c)}">📤 مشاركة PDF</button></div>${imgBtn(id, c)}`);
 }
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
