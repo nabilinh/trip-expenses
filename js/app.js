@@ -394,7 +394,7 @@ function splitNote(t, op, label) {
   const mn = Math.min(...vs.map(([, v]) => v)), mx = Math.max(...vs.map(([, v]) => v));
   const odd = vs.filter(([, v]) => v !== mn);
   const same = mx - mn <= 10 && odd.length < vs.length / 2 + 1;
-  return (/^على الكل/.test(label) ? `على ${vs.length}` : label) + (same ? ` · لكل واحد ${money(mn)}${odd.length ? ` (${odd.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، ')})` : ''}` : ': ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، '));
+  return nb(/^على الكل/.test(label) ? `على ${vs.length}` : label) + nb(same ? ` · لكل واحد ${money(mn)}${odd.length ? ` (${odd.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، ')})` : ''}` : ': ' + vs.map(([id, v]) => `${nameOf(id)} ${money(v)}`).join('، '));
 }
 function cashMoves(c) {
   const t = T(), r = compute(t);
@@ -1271,6 +1271,8 @@ function titleFor(op, id, r) {
 }
 // نوع العملية في السطر الثاني، إلا إذا كان العنوان يبدأ به
 const typeTag = (op, title) => { const ty = TYPES[op.type] || ''; return ty && String(title).startsWith(ty) ? '' : ty; };
+// مسافات لا تنكسر داخل العبارة (إلا حول «·»): «من 50,000 على 3» في سطر واحد
+const nb = (x) => String(x).split(/(<[^>]*>)/).map((p) => (p.startsWith('<') ? p : p.replace(/ (?!·)(?<!·)/g, '\u00a0'))).join('');
 function opDetail(op, id, orig, c) {
   // c = عملة العرض: إن كانت هي عملة المصروف فلا يُكرَّر رمزها، ونصيبه هو المبلغ نفسه فلا يُكتب
   const cc = c && c === op.currency ? '' : ' ' + code(op.currency);
@@ -1279,8 +1281,8 @@ function opDetail(op, id, orig, c) {
     const tot = toC(op.amount);
     if (mine.length) {
       const n = new Set(parts.map((p) => p.id)).size;
-      if (!(op.custom || op.common)) return n > 1 ? `من ${money(tot)}${cc} على ${n}` : cc ? `المصروف ${money(tot)}${cc}` : '';
-      return `${mine[0].key === 'shared' ? 'نصيبه من المشترك' : 'خاص به'} · من ${money(tot)}${cc}`;
+      if (!(op.custom || op.common)) return nb(n > 1 ? `من ${money(tot)}${cc} على ${n}` : cc ? `المصروف ${money(tot)}${cc}` : '');
+      return nb(`${mine[0].key === 'shared' ? 'نصيبه من المشترك' : 'خاص به'} · من ${money(tot)}${cc}`);
     }
     if (op.paidBy === id) return `دفعه من جيبه · المصروف كله ${money(tot)}${cc || ' ' + code(op.currency)}`;
   }

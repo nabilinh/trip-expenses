@@ -358,7 +358,7 @@ export function statement(trip, id) {
       for (const p of partsOf(trip, op)) {
         if (p.id !== id) continue;
         const num = Number(toC(op.amount) / 100).toLocaleString('en-US', { maximumFractionDigits: 1 });
-        const tag = custom ? `${p.key === 'shared' ? 'نصيبه من المشترك' : 'خاص به'} · من ${num}` : n > 1 ? `من ${num} على ${n}` : ''; // المبلغ نفسه هو نصيبه وبنفس العملة
+        const tag = (custom ? `${p.key === 'shared' ? 'نصيبه من المشترك' : 'خاص به'} · من ${num}` : n > 1 ? `من ${num} على ${n}` : '').replace(/ (?!·)(?<!·)/g, '\u00a0'); // لا ينكسر على سطرين // المبلغ نفسه هو نصيبه وبنفس العملة
         const note = (op.notes || {})[p.key === 'shared' ? '__common' : id];
         const [mc, mv, orig] = [op.currency, p.cents, ""];
         add(mc, op.at, ...pick(note, desc, [tag, orig].filter(Boolean).join(' · ')), mv, 0);
