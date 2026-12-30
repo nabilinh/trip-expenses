@@ -710,13 +710,15 @@ function defaultSimpleCur(id) {
 // ما سُجّل على الفرد عند من سدّد عنه (المحل): التسويات والنقل، بعملتها الأصلية بلا تحويل
 function recordedOn(id) {
   const acc = {};
+  // فقط من سُوّي معه (المحل): من له «تسوية» في الرحلة؛ النقل بين الأفراد الآخرين لا يظهر هنا
+  const payers = new Set(T().ops.filter((o) => o.type === 'settle').map((o) => o.payer));
   const A = (who, c, v) => { const k = who + '|' + c; acc[k] = (acc[k] || 0) + v; };
   for (const op of T().ops) {
     if (op.type === 'settle' && op.parts?.[id] && op.payer !== id) A(op.payer, op.currency, toC(op.parts[id]));
     if (op.type === 'transfer' && op.to === id) A(op.from, op.currency, toC(op.amount));
     if (op.type === 'transfer' && op.from === id) A(op.to, op.currency, -toC(op.amount));
   }
-  return Object.entries(acc).filter(([, v]) => Math.round(v)).map(([k, v]) => { const [who, c] = k.split('|'); return { who, c, v }; })
+  return Object.entries(acc).filter(([k, v]) => Math.round(v) && payers.has(k.split('|')[0])).map(([k, v]) => { const [who, c] = k.split('|'); return { who, c, v }; })
     .sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
 }
 const recLabel = (x, he) => x.v > 0 ? `سُجّل ${he ? 'عليه' : 'عليك'} عند ${nameOf(x.who)}` : `سُجّل ${he ? 'له' : 'لك'} عند ${nameOf(x.who)}`;
