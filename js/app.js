@@ -720,6 +720,30 @@ function recordedOn(id) {
     .sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
 }
 const recLabel = (x, he) => x.v > 0 ? `سُجّل ${he ? 'عليه' : 'عليك'} عند ${nameOf(x.who)}` : `سُجّل ${he ? 'له' : 'لك'} عند ${nameOf(x.who)}`;
+const recBoxes = (id, he, back) => recordedOn(id).map((x) => `<button type="button" class="mc-sum tap rec ${x.v > 0 ? 'neg' : 'pos'}" data-act="recItems" data-id="${esc(id)}" data-w="${esc(x.who)}" data-c="${esc(x.c)}" data-back="${esc(back)}">${esc(recLabel(x, he))}: ${money(Math.abs(x.v))} ${cur(x.c)} ‹</button>`).join('');
+// العمليات التي كوّنت «سُجّل عليك عند فلان»: التسويات والنقل، بالمجموع بعد كل عملية
+function openRecItems(id, who, c, back) {
+  const rows = [];
+  for (const op of T().ops) {
+    if (op.currency !== c) continue;
+    let v = 0;
+    if (op.type === 'settle' && op.payer === who && op.parts?.[id]) v = toC(op.parts[id]);
+    if (op.type === 'transfer' && op.from === who && op.to === id) v = toC(op.amount);
+    if (op.type === 'transfer' && op.from === id && op.to === who) v = -toC(op.amount);
+    if (v) rows.push({ op, v });
+  }
+  rows.sort((a, b) => a.op.at - b.op.at);
+  let run = 0; for (const x of rows) x.run = (run += x.v);
+  const x = { who, c, v: run };
+  const he = back === '__stmt';
+  showPanel(`<h2>${esc(recLabel(x, he))}</h2>
+    <div class="mc-sum ${run > 0 ? 'neg' : 'pos'}">${money(Math.abs(run))} ${cur(c)}</div>
+    <p class="hint">العمليات التي سُجّل بها، الأحدث أولاً، والمجموع بعد كل عملية. «−» نُقل من حسابه إلى ${esc(nameOf(who))}.</p>
+    <ul class="list ops-in">${rows.slice().reverse().map((e) => `<li class="st" data-act="opOpen" data-id="${esc(e.op.id)}"><div class="grow"><div class="st-title">${esc(e.op.type === 'settle' ? `تسوية مع ${nameOf(who)}${e.op.note ? ' — ' + e.op.note : ''}` : titleFor(e.op, id, compute(T())))}</div>
+      <div class="sub">${dateTime(e.op.at).slice(5)} · ${esc(TYPES[e.op.type])}</div></div>
+      <div class="st-amt"><div class="num ${e.v > 0 ? 'neg' : 'pos'}">${e.v > 0 ? '+' : '−'}${money(Math.abs(e.v))}</div><div class="sub num">المجموع ${money(e.run)}</div></div></li>`).join('')}</ul>
+    <div class="bar"><button class="btn" data-act="recBack" data-id="${esc(id)}" data-back="${esc(back)}">رجوع</button></div>`);
+}
 function simpleLines(id, c) {
   const d = simpleData(id, c);
   const nm = curName(c);
@@ -1161,7 +1185,7 @@ function openOrig(id) {
   const choices = simpleData(id, r.pot.acct).choices;
   showPanel(`<h2>كشف ${esc(nameOf(id))} — بالعملات الأصلية</h2>
     <div class="chips wrap"><button class="chip" aria-pressed="true">بالعملات الأصلية</button>${choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="false">${cur(x)}</button>`).join('')}</div>
-    ${recordedOn(id).map((x) => `<div class="mc-sum rec ${x.v > 0 ? 'neg' : 'pos'}">${esc(recLabel(x))}: ${money(Math.abs(x.v))} ${cur(x.c)}</div>`).join('')}
+    ${recBoxes(id, false, '__orig')}
     <p class="hint">كل مبلغ بعملته كما حدث، بلا أسعار. اضغط أي سطر لترى العمليات التي أتت به.</p>
     <div class="chips"><button class="chip" data-act="origByDate" data-id="${esc(id)}" data-v="0" aria-pressed="${!byDate()}">العمليات حسب العملة</button>
       <button class="chip" data-act="origByDate" data-id="${esc(id)}" data-v="1" aria-pressed="${byDate()}">بالتاريخ (كل العملات)</button></div>
@@ -1214,7 +1238,7 @@ function openSimple(id, c) {
     <div class="chips wrap"><button class="chip" data-act="simple" data-id="${esc(id)}" data-c="__orig" aria-pressed="false">بالعملات الأصلية</button>${d.choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="${x === c}">${cur(x)}</button>`).join('')}</div>
     <ul class="list">${L.map(([k, v, sub, f, src]) => `<li class="st" data-act="simpleItems" data-id="${esc(id)}" data-c="${esc(c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}${src ? `<div class="src">${esc(src)}</div>` : ''}</div>
       <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : ''}">${sgn(v)}</div></div></li>`).join('')}</ul>
-    ${recordedOn(id).map((x) => `<div class="mc-sum rec ${x.v > 0 ? 'neg' : 'pos'}">${esc(recLabel(x))}: ${money(Math.abs(x.v))} ${cur(x.c)}</div>`).join('')}
+    ${recBoxes(id, false, c)}
     <div class="mc-sum ${d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : ''}">${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${esc(nm.replace(/^ال/, ''))}</div>
     ${rateLine ? `<p class="hint">${esc(rateLine)}</p>` : ''}
     ${miss.length ? `<p class="mc-miss">لم يدخل (بلا سعر): ${esc(miss.map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '))}</p>` : ''}
@@ -2437,6 +2461,8 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'repeat') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', o, { copy: true }); }
   if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
   if (b.dataset.act === 'zeroStep') openZero(2);
+  if (b.dataset.act === 'recItems') openRecItems(mid, b.dataset.w, b.dataset.c, b.dataset.back);
+  if (b.dataset.act === 'recBack') { const bk = b.dataset.back; if (bk === '__stmt') openStatement(mid); else openSimple(mid, bk); }
   if (b.dataset.act === 'zeroMode') openZero(1, b.dataset.v === '1');
   if (b.dataset.act === 'doZero') doZero();
   if (b.dataset.act === 'doUnify') doUnify(false);
@@ -2637,7 +2663,7 @@ function openStatement(id, unified = S.stU) {
     return `<div class="st-head"><span>ب${curName(c)} ${cur(c)}</span><b>${fin}${eq}</b></div><ul class="list">${rows}</ul>`;
   }).join('') : '<div class="empty">لا توجد حركة بعد.</div>';
   showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2>
-    ${recordedOn(id).map((x) => `<div class="mc-sum rec ${x.v > 0 ? 'neg' : 'pos'}">${esc(recLabel(x, true))}: ${money(Math.abs(x.v))} ${cur(x.c)}</div>`).join('')}
+    ${recBoxes(id, true, '__stmt')}
     <button type="button" class="mc-sum tap ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}" data-act="stU" data-id="${esc(id)}">${sm.text} <span class="sub">${S.stU ? '▲' : '▼'}</span></button>
     ${sm.rest.length && !S.stU ? `<div class="mc-miss">لم تُحسب في الخلاصة: ${esc(sm.rest.join('، '))}</div>` : ''}
     <button class="btn wide" data-act="simple" data-id="${esc(id)}">📄 كشف مبسّط</button>
