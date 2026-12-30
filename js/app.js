@@ -812,6 +812,8 @@ function cardSpec(id, c) {
   const spec = { title: `حساب ${nameOf(id)}`, sub: `${t.name} · ${dateTime(Date.now())}`, sections: [], total: null, notes: [] };
   if (c === '__orig') {
     spec.badge = 'بالعملات الأصلية';
+    const rec0 = recordedOn(id);
+    if (rec0.length) spec.sections.push({ head: 'ما سُجّل في الحساب', rows: rec0.map((x) => ({ label: recLabel(x), sub: '', value: `${money(Math.abs(x.v))} ${code(x.c)}`, color: x.v > 0 ? 'neg' : 'pos' })) });
     for (const x of origData(id)) {
       spec.sections.push({ head: `ب${curName(x.c)} (${code(x.c)})`, headVal: x.net ? `${x.net > 0 ? 'لك' : 'عليك'} ${money(Math.abs(x.net))}` : 'صفر', headColor: x.net > 0 ? 'pos' : x.net < 0 ? 'neg' : '',
         rows: origRows(x).map(([k, v]) => ({ label: k, value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
@@ -1159,6 +1161,7 @@ function openOrig(id) {
   const choices = simpleData(id, r.pot.acct).choices;
   showPanel(`<h2>كشف ${esc(nameOf(id))} — بالعملات الأصلية</h2>
     <div class="chips wrap"><button class="chip" aria-pressed="true">بالعملات الأصلية</button>${choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="false">${cur(x)}</button>`).join('')}</div>
+    ${recordedOn(id).map((x) => `<div class="mc-sum rec ${x.v > 0 ? 'neg' : 'pos'}">${esc(recLabel(x))}: ${money(Math.abs(x.v))} ${cur(x.c)}</div>`).join('')}
     <p class="hint">كل مبلغ بعملته كما حدث، بلا أسعار. اضغط أي سطر لترى العمليات التي أتت به.</p>
     <div class="chips"><button class="chip" data-act="origByDate" data-id="${esc(id)}" data-v="0" aria-pressed="${!byDate()}">العمليات حسب العملة</button>
       <button class="chip" data-act="origByDate" data-id="${esc(id)}" data-v="1" aria-pressed="${byDate()}">بالتاريخ (كل العملات)</button></div>
@@ -1183,6 +1186,7 @@ function openOrig(id) {
 function origText(id) {
   const r = compute(T());
   const out = [`🧾 حساب ${nameOf(id)} — ${T().name}`, '(بالعملات الأصلية)'];
+  const rec = recordedOn(id); if (rec.length) out.push('', ...rec.map((x) => `*${recLabel(x)}: ${money(Math.abs(x.v))} ${code(x.c)}*`));
   for (const x of origData(id)) {
     out.push('', `ب${curName(x.c)} (${code(x.c)}):`);
     for (const [k, v] of origRows(x)) out.push(`  ${k}: ${money(Math.abs(v))}`);
