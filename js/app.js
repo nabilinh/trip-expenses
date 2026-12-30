@@ -298,7 +298,8 @@ function viewHome() {
     ${pending.length ? `<button type="button" class="btn wide" data-act="hTab" data-h="cash">أمانات لم تُسلَّم (${pending.length}) ‹</button>` : ''}
     ${t.ops.length ? `<div class="actions three"><button class="btn" data-act="copy">نسخ الملخص (واتساب)</button>
       <button class="btn" data-act="viewCard" data-id="__sum">👁️ فتح PDF</button>
-      <button class="btn" data-act="savePdf" data-id="__sum">⬇️ حفظ PDF</button></div>${imgBtn('__sum')}` : ''}`;
+      <button class="btn" data-act="savePdf" data-id="__sum">⬇️ حفظ PDF</button>
+    <button class="btn" data-act="sharePdf" data-id="__sum">📤 مشاركة PDF</button></div>${imgBtn('__sum')}` : ''}`;
   return bar + body;
 }
 
@@ -474,7 +475,8 @@ function cashSpec(c) {
 }
 const cashBtns = (c) => `<div class="actions three"><button class="btn primary" data-act="cashCopy" data-c="${esc(c)}">نسخ (واتساب)</button>
     <button class="btn" data-act="viewCard" data-id="__cash" data-c="${esc(c)}">👁️ فتح PDF</button>
-    <button class="btn" data-act="savePdf" data-id="__cash" data-c="${esc(c)}">⬇️ حفظ PDF</button></div>${imgBtn('__cash', c)}`;
+    <button class="btn" data-act="savePdf" data-id="__cash" data-c="${esc(c)}">⬇️ حفظ PDF</button>
+    <button class="btn" data-act="sharePdf" data-id="__cash" data-c="${esc(c)}">📤 مشاركة PDF</button></div>${imgBtn('__cash', c)}`;
 function openCashStmt(c) {
   const all = localStorage.getItem('cashAll') === '1';
   const chips = `<div class="chips"><button class="chip" data-act="cashAll" data-c="${esc(c)}" data-v="0" aria-pressed="${!all}">${cur(c)} وحدها</button>
@@ -568,7 +570,8 @@ function trustSpec(id) {
 }
 const trustBtns = (id) => `<div class="actions three"><button class="btn primary" data-act="trustCopy" data-c="${esc(id)}">نسخ (واتساب)</button>
     <button class="btn" data-act="viewCard" data-id="__trust" data-c="${esc(id)}">👁️ فتح PDF</button>
-    <button class="btn" data-act="savePdf" data-id="__trust" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>${imgBtn('__trust', id)}`;
+    <button class="btn" data-act="savePdf" data-id="__trust" data-c="${esc(id)}">⬇️ حفظ PDF</button>
+    <button class="btn" data-act="sharePdf" data-id="__trust" data-c="${esc(id)}">📤 مشاركة PDF</button></div>${imgBtn('__trust', id)}`;
 function openTrustAll(id) {
   const t = T(), r = compute(t);
   const list = [];
@@ -1055,7 +1058,8 @@ function viewCard(id, c) {
   showPanel(`<h2>عرض الكشف</h2><p class="hint">اضغط الصورة لتكبيرها أو تصغيرها.</p>
     <div class="cardview"><img data-act="zoomCard" src="${cv.toDataURL('image/png')}" alt="الكشف"></div>
     <div class="bar"><button class="btn" data-act="simple" data-id="${esc(id)}" data-c="${esc(c)}">رجوع</button>
-    <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="${esc(c)}">⬇️ حفظ PDF</button></div>`);
+    <button class="btn" data-act="savePdf" data-id="${esc(id)}" data-c="${esc(c)}">⬇️ حفظ PDF</button>
+    <button class="btn" data-act="sharePdf" data-id="${esc(id)}" data-c="${esc(c)}">📤 مشاركة PDF</button></div>`);
 }
 async function sharePdf(id, c) {
   toast('يُجهَّز ملف PDF…');
@@ -1389,7 +1393,8 @@ function costSpec(id) {
 }
 const costBtns = (id) => `<div class="actions three"><button class="btn primary" data-act="costCopy" data-c="${esc(id)}">نسخ (واتساب)</button>
     <button class="btn" data-act="viewCard" data-id="__cost" data-c="${esc(id)}">👁️ فتح PDF</button>
-    <button class="btn" data-act="savePdf" data-id="__cost" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>${imgBtn('__cost', id)}`;
+    <button class="btn" data-act="savePdf" data-id="__cost" data-c="${esc(id)}">⬇️ حفظ PDF</button>
+    <button class="btn" data-act="sharePdf" data-id="__cost" data-c="${esc(id)}">📤 مشاركة PDF</button></div>${imgBtn('__cost', id)}`;
 function openCost(id) {
   if (!shown()) return;
   const r = compute(T());
@@ -1881,7 +1886,8 @@ function opsListHtml() {
   if (!ops.length) return head + '<div class="empty">لا نتائج.</div>';
   head += `<div class="actions three"><button class="btn" data-act="opsCopy">نسخ (واتساب)</button>
     <button class="btn" data-act="viewCard" data-id="__ops">👁️ فتح PDF</button>
-    <button class="btn" data-act="savePdf" data-id="__ops">⬇️ حفظ PDF</button></div>${imgBtn('__ops')}`;
+    <button class="btn" data-act="savePdf" data-id="__ops">⬇️ حفظ PDF</button>
+    <button class="btn" data-act="sharePdf" data-id="__ops">📤 مشاركة PDF</button></div>${imgBtn('__ops')}`;
   const item = (op) => {
     const l = opLine(op, r);
     const isOpen = S.open === op.id;
@@ -2712,7 +2718,8 @@ function openStatement(id, unified = S.stU) {
       <button class="chip" data-act="stByDate" data-id="${esc(id)}" data-v="1" aria-pressed="${localStorage.getItem('stByDate') === '1'}">بالتاريخ (كل العملات)</button></div>`}
     <p class="hint">${S.stU ? 'حركة واحدة بالدينار: العملات الأخرى مرحّلة في أعلاها (آخر الحركة) بسعرها. اضغط الخلاصة لعرض كل عملة وحدها.' : (localStorage.getItem('stByDate') === '1' ? 'كل العمليات بكل العملات، الأحدث أولاً، وكل مبلغ بعملته ورصيد تلك العملة بعده. «+» له، «−» عليه.' : 'لكل عملة حركتها، الأحدث أولاً. «+» له، «−» عليه. اضغط الخلاصة لعرض الحركة كلها بالدينار.')}</p>${body}
     <div class="actions"><button class="btn" data-act="viewCard" data-id="__stmt" data-c="${esc(id)}">👁️ فتح PDF</button>
-      <button class="btn" data-act="savePdf" data-id="__stmt" data-c="${esc(id)}">⬇️ حفظ PDF</button></div>${imgBtn('__stmt', id)}
+      <button class="btn" data-act="savePdf" data-id="__stmt" data-c="${esc(id)}">⬇️ حفظ PDF</button>
+    <button class="btn" data-act="sharePdf" data-id="__stmt" data-c="${esc(id)}">📤 مشاركة PDF</button></div>${imgBtn('__stmt', id)}
     <div class="bar"><button class="btn primary" data-act="mCopy" data-id="${esc(id)}">نسخ الحركة (واتساب)</button>
     <button class="btn" data-act="mMenu" data-id="${esc(id)}">رجوع</button></div>`);
 }
@@ -3101,6 +3108,7 @@ main.addEventListener('click', async (e) => {
     case 'viewCard': openPdf(id, b.dataset.c); return;
     case 'shareImg': shareImage(id, b.dataset.c); return;
     case 'savePdf': savePdf(id, b.dataset.c); return;
+    case 'sharePdf': sharePdf(id, b.dataset.c); return;
     case 'doUnify': doUnify(false); return;
     case 'undoUnify': doUnify(true); return;
     case 'repeatOp': { const o = t.ops.find((x) => x.id === id); if (o) openSheet('expense', o, { copy: true }); return; }
