@@ -1761,7 +1761,9 @@ async function doSettle(payerId, c, editId) {
     const on = sheetEl.querySelector(`[data-chip="stm"][data-v="${id}"]`).getAttribute('aria-pressed') === 'true';
     const v = parseAmount(i.value);
     if (!on || !(v > 0)) { all = false; continue; }
-    if (toC(v) > (by[id] || 0)) return toast(`أكثر مما على ${nameOf(id)} (${money(by[id] || 0)})`);
+    const ed = editId ? t.ops.find((o) => o.id === editId) : null;
+    const lim = Math.max(by[id] || 0, ed?.parts?.[id] ? toC(ed.parts[id]) : 0) + 100; // في التعديل: المبلغ القديم مقبول، وفرق تقريب حتى 1
+    if (toC(v) > lim) return toast(`أكثر مما على ${nameOf(id)} (${money(by[id] || 0)})`);
     if (toC(v) < by[id]) all = false;
     parts[id] = v;
   }
