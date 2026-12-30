@@ -328,3 +328,4 @@ table.ctbl { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6p
 .pocket .srow.big b { color: var(--brand); font-size: 22px; }
 .cumtot { margin: 4px 0; font-size: 15px; }
 .cumtot b { font-size: 18px; }
+.mc-sum.rec { font-size: 1.15rem; margin-bottom: 8px; }

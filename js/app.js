@@ -707,6 +707,19 @@ function defaultSimpleCur(id) {
   for (const cc in r.mem[id] || {}) { const g = r.mem[id][cc].given; const d = cc === acct ? g : rate[cc] ? g * rate[cc] : 0; if (d > bv) { bv = d; best = cc; } }
   return best;
 }
+// ما سُجّل على الفرد عند من سدّد عنه (المحل): التسويات والنقل، بعملتها الأصلية بلا تحويل
+function recordedOn(id) {
+  const acc = {};
+  const A = (who, c, v) => { const k = who + '|' + c; acc[k] = (acc[k] || 0) + v; };
+  for (const op of T().ops) {
+    if (op.type === 'settle' && op.parts?.[id] && op.payer !== id) A(op.payer, op.currency, toC(op.parts[id]));
+    if (op.type === 'transfer' && op.to === id) A(op.from, op.currency, toC(op.amount));
+    if (op.type === 'transfer' && op.from === id) A(op.to, op.currency, -toC(op.amount));
+  }
+  return Object.entries(acc).filter(([, v]) => Math.round(v)).map(([k, v]) => { const [who, c] = k.split('|'); return { who, c, v }; })
+    .sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+}
+const recLabel = (x) => x.v > 0 ? `سُجّل عليك عند ${nameOf(x.who)}` : `سُجّل لك عند ${nameOf(x.who)}`;
 function simpleLines(id, c) {
   const d = simpleData(id, c);
   const nm = curName(c);
@@ -816,6 +829,8 @@ function cardSpec(id, c) {
     c = c || defaultSimpleCur(id);
     const { d, L, rateLine } = simpleLines(id, c);
     spec.badge = `ب${curName(c)}`;
+    const rec = recordedOn(id);
+    if (rec.length) spec.sections.push({ head: 'ما سُجّل في الحساب', rows: rec.map((x) => ({ label: recLabel(x), sub: '', value: `${money(Math.abs(x.v))} ${code(x.c)}`, color: x.v > 0 ? 'neg' : 'pos' })) });
     spec.sections.push({ head: '', rows: L.map(([k, v, sub, , src]) => ({ label: k, sub: [sub, src].filter(Boolean).join(' · '), value: (v < 0 ? '−' : '+') + money(Math.abs(v)), color: v < 0 ? 'neg' : 'pos' })) });
     spec.total = { label: d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب', value: `${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${unit(c)}`, color: d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : '' };
     // الحركة الكاملة بعملة الكشف
@@ -1195,6 +1210,7 @@ function openSimple(id, c) {
     <div class="chips wrap"><button class="chip" data-act="simple" data-id="${esc(id)}" data-c="__orig" aria-pressed="false">بالعملات الأصلية</button>${d.choices.map((x) => `<button class="chip" data-act="simple" data-id="${esc(id)}" data-c="${esc(x)}" aria-pressed="${x === c}">${cur(x)}</button>`).join('')}</div>
     <ul class="list">${L.map(([k, v, sub, f, src]) => `<li class="st" data-act="simpleItems" data-id="${esc(id)}" data-c="${esc(c)}" data-f="${f}"><div class="grow"><div class="st-title">${k} ‹</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}${src ? `<div class="src">${esc(src)}</div>` : ''}</div>
       <div class="st-amt"><div class="num ${v < 0 ? 'neg' : v > 0 ? 'pos' : ''}">${sgn(v)}</div></div></li>`).join('')}</ul>
+    ${recordedOn(id).map((x) => `<div class="mc-sum rec ${x.v > 0 ? 'neg' : 'pos'}">${esc(recLabel(x))}: ${money(Math.abs(x.v))} ${cur(x.c)}</div>`).join('')}
     <div class="mc-sum ${d.bal > 0 ? 'pos' : d.bal < 0 ? 'neg' : ''}">${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${esc(nm.replace(/^ال/, ''))}</div>
     ${rateLine ? `<p class="hint">${esc(rateLine)}</p>` : ''}
     ${miss.length ? `<p class="mc-miss">لم يدخل (بلا سعر): ${esc(miss.map(([cc, v]) => `${money(Math.abs(v))} ${code(cc)} ${v > 0 ? 'لك' : 'عليك'}`).join('، '))}</p>` : ''}
@@ -1289,6 +1305,7 @@ function simpleText(id, c) {
   const { d, nm, L, rateLine } = simpleLines(id, c);
   const unit = nm.replace(/^ال/, '');
   const out = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `بـ${unit} · حتى ${dateTime(Date.now())}`, '',
+    ...recordedOn(id).map((x) => `*${recLabel(x)}: ${money(Math.abs(x.v))} ${code(x.c)}*`),
     `*${d.bal > 0 ? 'الباقي لك' : d.bal < 0 ? 'الباقي عليك' : 'الحساب'}: ${d.bal ? money(Math.abs(d.bal)) : 'صفر'} ${code(c)}*`];
   if (rateLine) out.push(rateLine);
   const miss = Object.entries(d.miss).filter(([, v]) => v);
