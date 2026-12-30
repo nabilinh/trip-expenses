@@ -16,6 +16,7 @@ const TYPES = {
   convert: 'تحويل رصيد',
   count: 'جرد النقد',
   settle: 'تسوية',
+  zero: 'تصفير الأرصدة',
   trust_in: 'أمانة مستلمة',
   trust_out: 'دفع من أمانة',
   trust_add: 'استلام لأمانة',
@@ -254,6 +255,7 @@ function viewHome() {
     <button class="btn" data-act="new" data-type="transfer">نقل بين حسابين</button>
     <button class="btn" data-act="new" data-type="convert">تحويل رصيد</button>
     <button class="btn" data-act="count">جرد النقد</button>
+    ${shown() ? '<button class="btn" data-act="askZero">تصفير الأرصدة</button>' : ''}
   </div>`;
 
   const pending = Object.values(r.trusts).filter((x) => x.remaining > 0);
@@ -656,7 +658,7 @@ function openOp(id, step = 0) {
   const op = t.ops.find((o) => o.id === id);
   if (!op) return toast('العملية غير موجودة');
   const l = opLine(op, r);
-  const canEdit = op.type !== 'count' && op.type !== 'settle' && !op.gain;
+  const canEdit = op.type !== 'count' && op.type !== 'settle' && op.type !== 'zero' && !op.gain;
   showPanel(`<h2>${esc(TYPES[op.type] || '')}</h2>
     <div class="mc-sum">${l.raw ? l.title : esc(l.title)}</div>
     <p class="sub">${dateTime(op.at)}${l.sub ? ' · ' + esc(stripTags(l.sub)) : ''}${op.type === 'expense' && op.note ? ' · ' + esc(op.note) : ''}</p>
@@ -751,6 +753,7 @@ function memItems(id) {
         break;
       }
       case 'convert': if (op.from === id) { push(op, 'exch', op.fromCurrency, -toC(op.fromAmount)); push(op, 'exch', op.toCurrency, toC(op.toAmount)); } break;
+      case 'zero': for (const [c, v] of Object.entries(op.parts?.[id] || {})) push(op, 'moved', c, -toC(v)); break;
       case 'settle':
         if (op.parts?.[id]) push(op, 'moved', op.currency, toC(op.parts[id]));
         if (op.payer === id) push(op, 'moved', op.currency, -Object.values(op.parts || {}).reduce((a, v) => a + toC(v), 0));
@@ -1044,6 +1047,7 @@ function origData(id) {
         for (const p of partsOf(t, op)) if (p.id === id) B(op.currency).spent += p.cents;
         break;
       case 'payout': if (op.to === id && op.purpose !== 'advance') B(op.currency).taken += toC(op.amount); break;
+      case 'zero': for (const [c, v] of Object.entries(op.parts?.[id] || {})) B(c).moved -= toC(v); break;
       case 'settle':
         if (op.parts?.[id]) B(op.currency).moved += toC(op.parts[id]);
         if (op.payer === id) B(op.currency).moved -= Object.values(op.parts || {}).reduce((a, v) => a + toC(v), 0);
@@ -1582,6 +1586,8 @@ function opLine(op, r) {
 }
 function opLine0(op, r) {
   switch (op.type) {
+    case 'zero': return { title: 'تصفير الأرصدة (إقفال)',
+      sub: Object.entries(op.parts || {}).map(([id, o]) => `${nameOf(id)} ${Object.entries(o).map(([c, v]) => `${toC(v) > 0 ? '+' : '−'}${money(Math.abs(toC(v)))} ${code(c)}`).join(' ')}`).join('، '), amt: '', cls: 'muted' };
     case 'settle': {
       const v = Object.values(op.parts || {}).reduce((s, x) => s + toC(x), 0);
       return { title: `تسوية مع ${nameOf(op.payer)}`, sub: [Object.entries(op.parts || {}).map(([id, x]) => `${nameOf(id)} ${money(toC(x))}`).join('، '), op.note].filter(Boolean).join(' · '),
@@ -1629,6 +1635,35 @@ function settleSum() {
   el.textContent = money(sum);
 }
 
+// تصفير الأرصدة (إقفال الرحلة): كل رصيد غير صفر لكل فرد بكل عملة يُطرح كما هو، بتأكيدين
+function zeroParts() {
+  const r = compute(T()); const parts = {};
+  for (const m of T().members) for (const [c, x] of Object.entries(r.mem[m.id] || {})) if (Math.round(x.balance)) ((parts[m.id] ??= {})[c] = x.balance / 100);
+  return parts;
+}
+function openZero(step = 1) {
+  const parts = zeroParts();
+  if (!Object.keys(parts).length) return toast('كل الأرصدة صفر');
+  const r = compute(T());
+  const cashLeft = r.used.filter((c) => r.cash[c] && Math.round(r.cash[c].trip));
+  const rows = Object.entries(parts).map(([id, o]) => `<li class="row"><span class="grow">${esc(nameOf(id))}</span><span class="num">${Object.entries(o).map(([c, v]) => `<span class="${v > 0 ? 'pos' : 'neg'}">${v > 0 ? 'له' : 'عليه'} ${money(Math.abs(toC(v)))} ${cur(c)}</span>`).join('<br>')}</span></li>`).join('');
+  showPanel(`<h2>تصفير الأرصدة (إقفال)</h2>
+    <p class="hint">كل رصيد أدناه يصير صفراً، كأنه سُجّل في المحل. «في يدي» لا يتغيّر. ويمكنك التراجع بحذف العملية.</p>
+    ${cashLeft.length ? `<p class="hint neg">تنبيه: في الخزنة ما زال ${cashLeft.map((c) => `${money(r.cash[c].trip)} ${cur(c)}`).join('، ')}. صفّر الخزنة أولاً، وإلا بقي النقد بلا صاحب.</p>` : ''}
+    <ul class="list">${rows}</ul>
+    <label class="field">ملاحظة<input id="zNote" value="${esc($('#zNote')?.value ?? 'إقفال — سُجّل في كروستور')}" maxlength="80"></label>
+    <div class="menu">${step === 1 ? '<button class="btn danger" data-act="zeroStep">تصفير الكل</button>' : '<p class="hint"><b>تأكيد أخير: تصفير كل الأرصدة أعلاه؟</b></p><button class="btn danger" data-act="doZero">تأكيد التصفير</button>'}
+      <button class="btn" data-act="closeSheet">إلغاء</button></div>`);
+}
+async function doZero() {
+  const parts = zeroParts();
+  if (!Object.keys(parts).length) return closeSheet();
+  const op = { id: uid(), type: 'zero', at: Date.now(), parts, note: ($('#zNote')?.value || '').trim() };
+  T().ops.push(op);
+  closeSheet();
+  await save();
+  toast('صارت كل الأرصدة صفراً', { label: 'تراجع', fn: async () => { T().ops = T().ops.filter((o) => o.id !== op.id); await save(); toast('رجعت الأرصدة كما كانت'); } });
+}
 async function doSettle(payerId, c) {
   const t = T();
   const r = compute(t);
@@ -1657,7 +1692,8 @@ const norm = (x) => String(x || '').toLowerCase()
   .replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
   .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬]/g, '');
 const stripTags = (h) => String(h).replace(/<[^>]*>/g, ' ');
-const opCurs = (op, r) => op.type === 'exchange' || op.type === 'convert' ? [op.fromCurrency, op.toCurrency]
+const zeroCurs = (op) => [...new Set(Object.values(op.parts || {}).flatMap((o) => Object.keys(o)))];
+const opCurs = (op, r) => op.type === 'zero' ? zeroCurs(op) : op.type === 'exchange' || op.type === 'convert' ? [op.fromCurrency, op.toCurrency]
   : (op.type === 'trust_out' || op.type === 'trust_add') && r.trusts[op.trustId] ? [r.trusts[op.trustId].op.currency] : [op.currency];
 function opText(op, r) {
   const l = opLine(op, r);
@@ -1766,7 +1802,7 @@ function opsListHtml() {
       const tr = r.trusts[op.id];
       extra = `${trSentence(op)}<div class="opacts">
         ${op.type === 'expense' && !op.gain ? `<button class="btn" data-act="repeatOp" data-id="${esc(op.id)}">تكرار</button>` : ''}
-        ${op.type === 'count' || op.type === 'settle' || op.gain ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
+        ${op.type === 'count' || op.type === 'settle' || op.type === 'zero' || op.gain ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
         ${tr ? `<button class="btn" data-act="trustOpen" data-id="${esc(op.id)}">فتح الأمانة</button>` : ''}
         ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn" data-act="countFix" data-id="${esc(op.id)}">سجّل الفرق مصروفاً</button>` : ''}
         ${op.type === 'count' && toC(op.counted) > toC(op.expected) ? `<button class="btn" data-act="countPlus" data-id="${esc(op.id)}">سجّل الزيادة استلاماً</button>` : ''}
@@ -1782,7 +1818,7 @@ function opsListHtml() {
   // حسب العملة: لكل عملة عملياتها (الأحدث أولاً)؛ صرف العملة يظهر في العملتين
   const groups = {};
   for (const op of ops) {
-    const cs = op.type === 'exchange' || op.type === 'convert' ? [op.fromCurrency, op.toCurrency] : [op.currency];
+    const cs = op.type === 'zero' ? zeroCurs(op) : op.type === 'exchange' || op.type === 'convert' ? [op.fromCurrency, op.toCurrency] : [op.currency];
     for (const c of new Set(cs.filter(Boolean))) (groups[c] ??= []).push(op);
   }
   const order = t.currencies.filter((c) => groups[c]).concat(Object.keys(groups).filter((c) => !t.currencies.includes(c)));
@@ -2371,6 +2407,8 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'mStmt') openStatement(mid);
   if (b.dataset.act === 'repeat') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', o, { copy: true }); }
   if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
+  if (b.dataset.act === 'zeroStep') openZero(2);
+  if (b.dataset.act === 'doZero') doZero();
   if (b.dataset.act === 'doUnify') doUnify(false);
   if (b.dataset.act === 'undoUnify') doUnify(true);
   if (b.dataset.act === 'deliver') openSheet('trust_out', null, { trustId: mid });
@@ -2902,6 +2940,7 @@ function csvText() {
     if (o.type === 'payout') rows.push([dateTime(o.at), TYPES[o.type] + (o.purpose === 'advance' ? ' (عُهدة)' : ''), o.note, o.amount, isoCode(o.currency), '', nameOf(o.to), o.dCur ? o.dAmount : '', o.dCur ? isoCode(o.dCur) : '']);
     if (o.type === 'convert') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.fromAmount, isoCode(o.fromCurrency), nameOf(o.from), '', o.toAmount, isoCode(o.toCurrency)]);
     if (o.type === 'adv_return') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), '']);
+    if (o.type === 'zero') for (const [id, x] of Object.entries(o.parts || {})) for (const [c, v] of Object.entries(x)) rows.push([dateTime(o.at), TYPES[o.type], o.note, -v, isoCode(c), nameOf(id), '']);
     if (o.type === 'settle') for (const [id, v] of Object.entries(o.parts || {})) rows.push([dateTime(o.at), TYPES[o.type], o.note, v, isoCode(o.currency), nameOf(o.payer), nameOf(id)]);
     if (o.type === 'transfer') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(o.currency), nameOf(o.from), nameOf(o.to)]);
     if (o.type === 'trust_add') rows.push([dateTime(o.at), TYPES[o.type], o.note, o.amount, isoCode(tr ? tr.op.currency : o.currency), tr ? tr.op.from : '', tr ? tr.op.to : '']);
@@ -2954,6 +2993,7 @@ main.addEventListener('click', async (e) => {
     case 'trustMenu': openTrustMenu(); return;
     case 'count': openCount(); return;
     case 'askSettle': openSettle(id, b.dataset.c); return;
+    case 'askZero': openZero(1); return;
     case 'pocket': openPocket(id, b.dataset.c, b.dataset.m); return;
     case 'unify': openUnify(); return;
     case 'opsCopy': copyText(opsText()).then((ok) => toast(ok ? 'نُسخت العمليات' : 'تعذّر النسخ')); return;

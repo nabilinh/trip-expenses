@@ -220,6 +220,10 @@ export function compute(trip) {
         if (op.self) P[op.payer] = (P[op.payer] || 0) - toC(op.self);
         break;
       }
+      case 'zero': { // تصفير الأرصدة (إقفال): يُطرح رصيد كل فرد بكل عملة كما كان وقتها؛ النقد لا يتغيّر
+        for (const id in op.parts || {}) for (const c in op.parts[id]) { C(c); M(id, c).moved -= toC(op.parts[id][c]); }
+        break;
+      }
       case 'transfer': { // نقل مبلغ من حساب فرد إلى حساب فرد؛ النقد في يدي لا يتغيّر
         const a = toC(op.amount);
         C(op.currency);
@@ -318,6 +322,7 @@ export function settle(trip, res) {
 // هل للفرد علاقة بهذه العملية (دافع، مستلم، مستفيد، صاحب عُهدة...)
 export function opInvolves(trip, o, id) {
   if (o.type === 'settle') return o.payer === id || !!(o.parts || {})[id];
+  if (o.type === 'zero') return !!(o.parts || {})[id];
   return o.from === id || o.paidBy === id || o.fromAdv === id || (o.type === 'payout' && o.to === id) || (o.type === 'transfer' && o.to === id) || ((o.ids || o.mode) && idsOf(trip, o).includes(id));
 }
 
@@ -379,6 +384,10 @@ export function statement(trip, id) {
       const lbl = `تحويل ${Number(op.fromAmount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.fromCurrency)} ← ${Number(op.toAmount).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${code(op.toCurrency)}`;
       add(op.fromCurrency, op.at, ...pickT(op.note, lbl, ''), toC(op.fromAmount), 0);
       add(op.toCurrency, op.at, ...pickT(op.note, lbl, ''), 0, toC(op.toAmount));
+    }
+    if (op.type === 'zero' && (op.parts || {})[id]) for (const [c, v0] of Object.entries(op.parts[id])) {
+      const v = toC(v0);
+      add(c, op.at, ...pickT(op.note, 'تصفير الرصيد (إقفال)', ''), v > 0 ? v : 0, v < 0 ? -v : 0);
     }
     if (op.type === 'settle') {
       const pn = name(op.payer);
