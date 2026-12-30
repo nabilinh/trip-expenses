@@ -719,7 +719,7 @@ function recordedOn(id) {
   return Object.entries(acc).filter(([, v]) => Math.round(v)).map(([k, v]) => { const [who, c] = k.split('|'); return { who, c, v }; })
     .sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
 }
-const recLabel = (x) => x.v > 0 ? `سُجّل عليك عند ${nameOf(x.who)}` : `سُجّل لك عند ${nameOf(x.who)}`;
+const recLabel = (x, he) => x.v > 0 ? `سُجّل ${he ? 'عليه' : 'عليك'} عند ${nameOf(x.who)}` : `سُجّل ${he ? 'له' : 'لك'} عند ${nameOf(x.who)}`;
 function simpleLines(id, c) {
   const d = simpleData(id, c);
   const nm = curName(c);
@@ -2637,6 +2637,7 @@ function openStatement(id, unified = S.stU) {
     return `<div class="st-head"><span>ب${curName(c)} ${cur(c)}</span><b>${fin}${eq}</b></div><ul class="list">${rows}</ul>`;
   }).join('') : '<div class="empty">لا توجد حركة بعد.</div>';
   showPanel(`<h2>حركة حساب ${esc(nameOf(id))}</h2>
+    ${recordedOn(id).map((x) => `<div class="mc-sum rec ${x.v > 0 ? 'neg' : 'pos'}">${esc(recLabel(x, true))}: ${money(Math.abs(x.v))} ${cur(x.c)}</div>`).join('')}
     <button type="button" class="mc-sum tap ${sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : ''}" data-act="stU" data-id="${esc(id)}">${sm.text} <span class="sub">${S.stU ? '▲' : '▼'}</span></button>
     ${sm.rest.length && !S.stU ? `<div class="mc-miss">لم تُحسب في الخلاصة: ${esc(sm.rest.join('، '))}</div>` : ''}
     <button class="btn wide" data-act="simple" data-id="${esc(id)}">📄 كشف مبسّط</button>
@@ -2655,6 +2656,7 @@ function stmtSpec(id) {
   const sm = memberSummary(compute(T()), id);
   const row = (r, c, bal) => ({ label: r.title, sub: [r.carry ? '' : dateTime(r.at).slice(5), r.sub].filter(Boolean).join(' · '), value: `${r.debit ? '−' + money(r.debit) : '+' + money(r.credit)} ${code(c)}`, color: r.debit ? 'neg' : 'pos', bal });
   const spec = { title: `حركة حساب ${nameOf(id)}`, sub: `${T().name} · ${dateTime(Date.now())}`, badge: '', sections: [], total: { label: 'الخلاصة', value: sm.text.replace(/^الخلاصة:\s*/, ''), color: sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : '' }, notes: [] };
+  const rec = recordedOn(id); if (rec.length) spec.sections.push({ head: 'ما سُجّل في الحساب', rows: rec.map((x) => ({ label: recLabel(x, true), sub: '', value: `${money(Math.abs(x.v))} ${code(x.c)}`, color: x.v > 0 ? 'neg' : 'pos' })) });
   const balT = (bal, c) => `${bal < 0 ? '−' : ''}${money(Math.abs(bal))} ${code(c)}`;
   if (S.stU) {
     const u = unifiedRows(id);
@@ -2687,7 +2689,7 @@ const stEnd = (L, sm) => isoT([...L, '━━━━━━━━━━', `*${sm.te
 function statementText(id) {
   const st = statement(T(), id);
   const sm = memberSummary(compute(T()), id);
-  const L = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `حتى ${dateTime(Date.now())}`, '', `*${sm.text}*`];
+  const L = [`🧾 حساب ${nameOf(id)} — ${T().name}`, `حتى ${dateTime(Date.now())}`, '', ...recordedOn(id).map((x) => `*${recLabel(x, true)}: ${money(Math.abs(x.v))} ${code(x.c)}*`), `*${sm.text}*`];
   if (S.stU) {
     const u = unifiedRows(id);
     L.push(`(كل الحركة ب${curName(u.acct)})`, '');
