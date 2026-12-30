@@ -658,7 +658,7 @@ function openOp(id, step = 0) {
   const op = t.ops.find((o) => o.id === id);
   if (!op) return toast('العملية غير موجودة');
   const l = opLine(op, r);
-  const canEdit = op.type !== 'count' && op.type !== 'settle' && op.type !== 'zero' && !op.gain;
+  const canEdit = op.type !== 'count' && op.type !== 'zero' && !op.gain;
   showPanel(`<h2>${esc(TYPES[op.type] || '')}</h2>
     <div class="mc-sum">${l.raw ? l.title : esc(l.title)}</div>
     <p class="sub">${dateTime(op.at)}${l.sub ? ' · ' + esc(stripTags(l.sub)) : ''}${op.type === 'expense' && op.note ? ' · ' + esc(op.note) : ''}</p>
@@ -1604,20 +1604,24 @@ function openPocket(payerId, c, mid) {
 }
 
 // تسوية مع من دفع من جيبه: كل ما عليه الأفراد له بهذه العملة يُعدّ مسدَّداً (سُجّل في المحل)
-function openSettle(payerId, c) {
-  const r = compute(T());
+// تعديل تسوية: تُحسب الأرقام كأن هذه التسوية غير موجودة، ثم تُستبدل بالجديدة
+const withoutOp = (t, editId) => (editId ? { ...t, ops: t.ops.filter((o) => o.id !== editId) } : t);
+function openSettle(payerId, c, editId) {
+  const ed = editId ? T().ops.find((o) => o.id === editId) : null;
+  const r = compute(withoutOp(T(), editId));
   const by = (r.paid[payerId] || {})[c] || {};
-  const rows = T().members.filter((m) => m.id !== payerId && by[m.id] > 0);
+  const rows = T().members.filter((m) => m.id !== payerId && (by[m.id] > 0 || ed?.parts?.[m.id]));
   if (!rows.length) return;
-  const total = rows.reduce((s, m) => s + by[m.id], 0);
+  const val = (m) => (ed ? (ed.parts?.[m.id] ? toC(ed.parts[m.id]) : 0) : by[m.id]);
+  const total = rows.reduce((s, m) => s + val(m), 0);
   showPanel(`<h2>تسوية مع ${esc(nameOf(payerId))} ${cur(c)}</h2>
     <p class="hint">اختر من تسوّي حسابه، ويمكنك تغيير المبلغ لتسوية جزء منه.</p>
-    <ul class="list">${rows.map((m) => `<li class="row"><button type="button" class="chip grow" data-chip="stm" data-v="${esc(m.id)}" aria-pressed="true">${esc(m.name)}</button>
-        <input class="stamt" data-sid="${esc(m.id)}" data-max="${by[m.id]}" inputmode="decimal" autocomplete="off" value="${by[m.id] / 100}"></li>`).join('')}
+    <ul class="list">${rows.map((m) => `<li class="row"><button type="button" class="chip grow" data-chip="stm" data-v="${esc(m.id)}" aria-pressed="${!ed || !!ed.parts?.[m.id]}">${esc(m.name)}</button>
+        <input class="stamt" data-sid="${esc(m.id)}" data-max="${by[m.id] || 0}" inputmode="decimal" autocomplete="off" value="${val(m) / 100}"></li>`).join('')}
       <li class="row"><span class="grow"><b>المجموع</b></span><b class="num" id="stTotal">${money(total)}</b></li></ul>
-    <label class="field">ملاحظة<input id="stNote" value="سُجّل في كروستور" maxlength="80"></label>
+    <label class="field">ملاحظة<input id="stNote" value="${esc(ed ? ed.note || '' : 'سُجّل في كروستور')}" maxlength="80"></label>
     <p class="hint">يُعدّ نصيب كل فرد مسدَّداً لـ ${esc(nameOf(payerId))}: يُنقل من حسابه إلى حساب الفرد، ويخرج من هذا الجدول. «في يدي» لا يتغيّر.</p>
-    <div class="menu"><button class="btn primary" data-act="doSettle" data-id="${esc(payerId)}" data-c="${esc(c)}">تأكيد التسوية</button>
+    <div class="menu"><button class="btn primary" data-act="doSettle" data-id="${esc(payerId)}" data-c="${esc(c)}" data-e="${esc(editId || '')}">${ed ? 'حفظ التعديل' : 'تأكيد التسوية'}</button>
       <button class="btn" data-act="closeSheet">إلغاء</button></div>`);
 }
 
@@ -1717,9 +1721,9 @@ async function doZero() {
   await save();
   toast(S.zeroAll ? 'صارت كل الأرصدة صفراً' : 'صارت الخلاصة صفراً', { label: 'تراجع', fn: async () => { T().ops = T().ops.filter((o) => o.id !== op.id); await save(); toast('رجعت الأرصدة كما كانت'); } });
 }
-async function doSettle(payerId, c) {
+async function doSettle(payerId, c, editId) {
   const t = T();
-  const r = compute(t);
+  const r = compute(withoutOp(t, editId));
   const by = (r.paid[payerId] || {})[c] || {};
   const parts = {};
   let all = true;
@@ -1734,10 +1738,12 @@ async function doSettle(payerId, c) {
   }
   if (!Object.keys(parts).length) return toast('اختر فرداً واحداً على الأقل');
   // نصيب الدافع نفسه يُعدّ مسوّى فقط حين يُسوّى الجميع كاملاً
-  t.ops.push({ id: uid(), type: 'settle', at: Date.now(), payer: payerId, currency: c, parts, self: all && by[payerId] > 0 ? by[payerId] / 100 : 0, note: ($('#stNote')?.value || '').trim() });
+  const nop = { id: uid(), type: 'settle', at: Date.now(), payer: payerId, currency: c, parts, self: all && by[payerId] > 0 ? by[payerId] / 100 : 0, note: ($('#stNote')?.value || '').trim() };
+  const i = editId ? t.ops.findIndex((o) => o.id === editId) : -1;
+  if (i >= 0) t.ops[i] = { ...nop, id: editId, at: t.ops[i].at }; else t.ops.push(nop);
   closeSheet();
   await save();
-  toast('تمت التسوية');
+  toast(i >= 0 ? 'حُفظ التعديل' : 'تمت التسوية');
 }
 
 // ---------- البحث والتصفية ----------
@@ -1855,7 +1861,7 @@ function opsListHtml() {
       const tr = r.trusts[op.id];
       extra = `${trSentence(op)}<div class="opacts">
         ${op.type === 'expense' && !op.gain ? `<button class="btn" data-act="repeatOp" data-id="${esc(op.id)}">تكرار</button>` : ''}
-        ${op.type === 'count' || op.type === 'settle' || op.type === 'zero' || op.gain ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
+        ${op.type === 'count' || op.type === 'zero' || op.gain ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
         ${tr ? `<button class="btn" data-act="trustOpen" data-id="${esc(op.id)}">فتح الأمانة</button>` : ''}
         ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn" data-act="countFix" data-id="${esc(op.id)}">سجّل الفرق مصروفاً</button>` : ''}
         ${op.type === 'count' && toC(op.counted) > toC(op.expected) ? `<button class="btn" data-act="countPlus" data-id="${esc(op.id)}">سجّل الزيادة استلاماً</button>` : ''}
@@ -2459,7 +2465,7 @@ sheetEl.addEventListener('click', (e) => {
   const mid = b.dataset.id;
   if (b.dataset.act === 'mStmt') openStatement(mid);
   if (b.dataset.act === 'repeat') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', o, { copy: true }); }
-  if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
+  if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c, b.dataset.e || '');
   if (b.dataset.act === 'zeroStep') openZero(2);
   if (b.dataset.act === 'recItems') openRecItems(mid, b.dataset.w, b.dataset.c, b.dataset.back);
   if (b.dataset.act === 'recBack') { const bk = b.dataset.back; if (bk === '__stmt') openStatement(mid); else openSimple(mid, bk); }
@@ -2469,7 +2475,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'undoUnify') doUnify(true);
   if (b.dataset.act === 'deliver') openSheet('trust_out', null, { trustId: mid });
   if (b.dataset.act === 'opOpen') openOp(mid);
-  if (b.dataset.act === 'opEdit') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet(o.type, o); }
+  if (b.dataset.act === 'opEdit') { const o = T().ops.find((x) => x.id === mid); if (o) { if (o.type === 'settle') openSettle(o.payer, o.currency, o.id); else openSheet(o.type, o); } }
   if (b.dataset.act === 'opDel1') openOp(mid, 1);
   if (b.dataset.act === 'opDel2') openOp(mid, 2);
   if (b.dataset.act === 'opBack') openOp(mid);
@@ -3087,7 +3093,7 @@ main.addEventListener('click', async (e) => {
     case 'opsByCur': localStorage.setItem('opsByCur', b.dataset.v); break;
     case 'editOp': {
       const op = t.ops.find((o) => o.id === id);
-      openSheet(op.type, op);
+      if (op.type === 'settle') openSettle(op.payer, op.currency, op.id); else openSheet(op.type, op);
       return;
     }
     case 'askDel': S.confirm = 'op:' + id; break;
