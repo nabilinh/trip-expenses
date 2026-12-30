@@ -2865,7 +2865,8 @@ function summarySpec() {
       const cs = Object.entries(r.mem[m.id] || {});
       if (!cs.length) continue;
       const sm = memberSummary(r, m.id);
-      mrows.push({ label: m.name, sub: cs.map(([c, x]) => `${flag(c)} ${x.balance > 0 ? 'له ' + money(x.balance) : x.balance < 0 ? 'عليه ' + money(-x.balance) : 'صفر'}${x.balance ? ' ' + code(c) : ''}`).join(' · '),
+      const rc = recordedOn(m.id).map((x) => `${recLabel(x, true)}: ${money(Math.abs(x.v))} ${code(x.c)}`);
+      mrows.push({ label: m.name, sub: [...rc, ''].join(' · ') + cs.map(([c, x]) => `${flag(c)} ${x.balance > 0 ? 'له ' + money(x.balance) : x.balance < 0 ? 'عليه ' + money(-x.balance) : 'صفر'}${x.balance ? ' ' + code(c) : ''}`).join(' · '),
         value: sm.text.replace(/^الخلاصة:\s*/, ''), valLab: 'الخلاصة', color: sm.v > 0 ? 'pos' : sm.v < 0 ? 'neg' : '' });
     }
     if (mrows.length) spec.sections.push({ head: '👥 حساب الأفراد', cards: true, rows: mrows });
@@ -2914,7 +2915,7 @@ function summaryText() {
   for (const m of t.members) {
     const cs = Object.entries(r.mem[m.id] || {});
     if (!cs.length) continue;
-    L.push('', `▫️ *${m.name}*`, memberSummary(r, m.id).text);
+    L.push('', `▫️ *${m.name}*`, ...recordedOn(m.id).map((x) => `*${recLabel(x, true)}: ${money(Math.abs(x.v))} ${code(x.c)}*`), memberSummary(r, m.id).text);
     for (const [c, x] of cs) {
       const bal = x.balance > 0 ? `له ${money(x.balance)}` : x.balance < 0 ? `عليه ${money(-x.balance)}` : 'صفر';
       L.push(`${flag(c)} ب${curName(c)}: ${bal}${x.balance ? ' ' + code(c) : ''}`, ...memberLines(x, false).map(([k, v]) => `   · ${k} ${v > 0 ? '+' : '−'}${money(Math.abs(v))} ${code(c)}`));
