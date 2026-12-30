@@ -658,7 +658,7 @@ function openOp(id, step = 0) {
   const op = t.ops.find((o) => o.id === id);
   if (!op) return toast('العملية غير موجودة');
   const l = opLine(op, r);
-  const canEdit = op.type !== 'count' && op.type !== 'zero' && !op.gain;
+  const canEdit = op.type !== 'count' && !op.gain;
   showPanel(`<h2>${esc(TYPES[op.type] || '')}</h2>
     <div class="mc-sum">${l.raw ? l.title : esc(l.title)}</div>
     <p class="sub">${dateTime(op.at)}${l.sub ? ' · ' + esc(stripTags(l.sub)) : ''}${op.type === 'expense' && op.note ? ' · ' + esc(op.note) : ''}</p>
@@ -1712,6 +1712,31 @@ function openZero(step = 1, all = S.zeroAll || false) {
     <div class="menu">${step === 1 ? '<button class="btn danger" data-act="zeroStep">تصفير الكل</button>' : '<p class="hint"><b>تأكيد أخير: تصفير كل الأرصدة أعلاه؟</b></p><button class="btn danger" data-act="doZero">تأكيد التصفير</button>'}
       <button class="btn" data-act="closeSheet">إلغاء</button></div>`);
 }
+// تعديل التصفير: مبلغ كل فرد بكل عملة كما صُفّر، يمكن تغييره أو إلغاؤه، والملاحظة
+function openZeroEdit(editId) {
+  const op = T().ops.find((o) => o.id === editId); if (!op) return;
+  const rows = Object.entries(op.parts || {}).flatMap(([id, o]) => Object.entries(o).map(([c, v]) => ({ id, c, v: toC(v) })));
+  showPanel(`<h2>تعديل تصفير الأرصدة</h2>
+    <p class="hint">المبلغ الذي صُفّر لكل فرد. غيّره، أو اضغط الاسم لإلغائه. «له» يُطرح مما له، و«عليه» يُطرح مما عليه.</p>
+    <ul class="list">${rows.map((x, i) => `<li class="row"><button type="button" class="chip grow" data-chip="zm" data-v="${i}" aria-pressed="true">${esc(nameOf(x.id))} · ${x.v > 0 ? 'له' : 'عليه'}</button>
+      <input class="stamt" data-zi="${i}" data-id="${esc(x.id)}" data-c="${esc(x.c)}" data-s="${x.v > 0 ? 1 : -1}" inputmode="decimal" autocomplete="off" value="${Math.abs(x.v) / 100}"> <small>${esc(code(x.c))}</small></li>`).join('')}</ul>
+    <label class="field">ملاحظة<input id="zNote" value="${esc(op.note || '')}" maxlength="80"></label>
+    <div class="menu"><button class="btn primary" data-act="doZeroEdit" data-e="${esc(editId)}">حفظ التعديل</button>
+      <button class="btn" data-act="closeSheet">إلغاء</button></div>`);
+}
+async function doZeroEdit(editId) {
+  const t = T(), i = t.ops.findIndex((o) => o.id === editId); if (i < 0) return;
+  const parts = {};
+  for (const inp of sheetEl.querySelectorAll('input[data-zi]')) {
+    const on = sheetEl.querySelector(`[data-chip="zm"][data-v="${inp.dataset.zi}"]`).getAttribute('aria-pressed') === 'true';
+    const v = parseAmount(inp.value);
+    if (!on || !(v > 0)) continue;
+    (parts[inp.dataset.id] ??= {})[inp.dataset.c] = Number(inp.dataset.s) * v;
+  }
+  if (!Object.keys(parts).length) return toast('لم يبقَ مبلغ؛ احذف العملية بدل ذلك');
+  t.ops[i] = { ...t.ops[i], parts, note: ($('#zNote')?.value || '').trim() };
+  closeSheet(); await save(); toast('حُفظ التعديل');
+}
 async function doZero() {
   const parts = zeroParts(S.zeroAll || false);
   if (!Object.keys(parts).length) return closeSheet();
@@ -1861,7 +1886,7 @@ function opsListHtml() {
       const tr = r.trusts[op.id];
       extra = `${trSentence(op)}<div class="opacts">
         ${op.type === 'expense' && !op.gain ? `<button class="btn" data-act="repeatOp" data-id="${esc(op.id)}">تكرار</button>` : ''}
-        ${op.type === 'count' || op.type === 'zero' || op.gain ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
+        ${op.type === 'count' || op.gain ? '' : `<button class="btn" data-act="editOp" data-id="${esc(op.id)}">تعديل</button>`}
         ${tr ? `<button class="btn" data-act="trustOpen" data-id="${esc(op.id)}">فتح الأمانة</button>` : ''}
         ${op.type === 'count' && toC(op.counted) < toC(op.expected) ? `<button class="btn" data-act="countFix" data-id="${esc(op.id)}">سجّل الفرق مصروفاً</button>` : ''}
         ${op.type === 'count' && toC(op.counted) > toC(op.expected) ? `<button class="btn" data-act="countPlus" data-id="${esc(op.id)}">سجّل الزيادة استلاماً</button>` : ''}
@@ -2440,6 +2465,9 @@ sheetEl.addEventListener('click', (e) => {
     } else if (g === 'all') {
       chip.setAttribute('aria-pressed', 'true');
       sheetEl.querySelectorAll('[data-chip="tg"]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    } else if (g === 'zm') {
+      chip.setAttribute('aria-pressed', chip.getAttribute('aria-pressed') !== 'true');
+      return;
     } else if (g === 'stm') {
       chip.setAttribute('aria-pressed', chip.getAttribute('aria-pressed') !== 'true');
       settleSum();
@@ -2467,6 +2495,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'repeat') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', o, { copy: true }); }
   if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c, b.dataset.e || '');
   if (b.dataset.act === 'zeroStep') openZero(2);
+  if (b.dataset.act === 'doZeroEdit') doZeroEdit(b.dataset.e);
   if (b.dataset.act === 'recItems') openRecItems(mid, b.dataset.w, b.dataset.c, b.dataset.back);
   if (b.dataset.act === 'recBack') { const bk = b.dataset.back; if (bk === '__stmt') openStatement(mid); else openSimple(mid, bk); }
   if (b.dataset.act === 'zeroMode') openZero(1, b.dataset.v === '1');
@@ -2475,7 +2504,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'undoUnify') doUnify(true);
   if (b.dataset.act === 'deliver') openSheet('trust_out', null, { trustId: mid });
   if (b.dataset.act === 'opOpen') openOp(mid);
-  if (b.dataset.act === 'opEdit') { const o = T().ops.find((x) => x.id === mid); if (o) { if (o.type === 'settle') openSettle(o.payer, o.currency, o.id); else openSheet(o.type, o); } }
+  if (b.dataset.act === 'opEdit') { const o = T().ops.find((x) => x.id === mid); if (o) { if (o.type === 'settle') openSettle(o.payer, o.currency, o.id); else if (o.type === 'zero') openZeroEdit(o.id); else openSheet(o.type, o); } }
   if (b.dataset.act === 'opDel1') openOp(mid, 1);
   if (b.dataset.act === 'opDel2') openOp(mid, 2);
   if (b.dataset.act === 'opBack') openOp(mid);
@@ -3093,7 +3122,7 @@ main.addEventListener('click', async (e) => {
     case 'opsByCur': localStorage.setItem('opsByCur', b.dataset.v); break;
     case 'editOp': {
       const op = t.ops.find((o) => o.id === id);
-      if (op.type === 'settle') openSettle(op.payer, op.currency, op.id); else openSheet(op.type, op);
+      if (op.type === 'settle') openSettle(op.payer, op.currency, op.id); else if (op.type === 'zero') openZeroEdit(op.id); else openSheet(op.type, op);
       return;
     }
     case 'askDel': S.confirm = 'op:' + id; break;
