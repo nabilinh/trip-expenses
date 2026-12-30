@@ -1636,19 +1636,27 @@ function settleSum() {
 }
 
 // تصفير الأرصدة (إقفال الرحلة): كل رصيد غير صفر لكل فرد بكل عملة يُطرح كما هو، بتأكيدين
-function zeroParts() {
-  const r = compute(T()); const parts = {};
-  for (const m of T().members) for (const [c, x] of Object.entries(r.mem[m.id] || {})) if (Math.round(x.balance)) ((parts[m.id] ??= {})[c] = x.balance / 100);
+// all=false: يُصفَّر «الخلاصة» فقط (الفرق بالدينار، مثل فرق التقريب)، وأرصدة العملات تبقى. all=true: كل عملة تصير صفراً
+function zeroParts(all) {
+  const r = compute(T()); const parts = {}; const acct = r.pot.acct;
+  for (const m of T().members) {
+    if (all) { for (const [c, x] of Object.entries(r.mem[m.id] || {})) if (Math.round(x.balance)) ((parts[m.id] ??= {})[c] = x.balance / 100); continue; }
+    const n = r.net[m.id]; if (!n) continue;
+    if (Math.round(n.v)) (parts[m.id] ??= {})[acct] = n.v / 100;
+    for (const [c, v] of Object.entries(n.rest || {})) if (Math.round(v)) (parts[m.id] ??= {})[c] = v / 100;
+  }
   return parts;
 }
-function openZero(step = 1) {
-  const parts = zeroParts();
-  if (!Object.keys(parts).length) return toast('كل الأرصدة صفر');
+function openZero(step = 1, all = S.zeroAll || false) {
+  S.zeroAll = all;
+  const parts = zeroParts(all);
+  if (!Object.keys(parts).length) { if (!all) return openZero(step, true); return toast('كل الأرصدة صفر'); }
   const r = compute(T());
   const cashLeft = r.used.filter((c) => r.cash[c] && Math.round(r.cash[c].trip));
   const rows = Object.entries(parts).map(([id, o]) => `<li class="row"><span class="grow">${esc(nameOf(id))}</span><span class="num">${Object.entries(o).map(([c, v]) => `<span class="${v > 0 ? 'pos' : 'neg'}">${v > 0 ? 'له' : 'عليه'} ${money(Math.abs(toC(v)))} ${cur(c)}</span>`).join('<br>')}</span></li>`).join('');
   showPanel(`<h2>تصفير الأرصدة (إقفال)</h2>
-    <p class="hint">كل رصيد أدناه يصير صفراً، كأنه سُجّل في المحل. «في يدي» لا يتغيّر. ويمكنك التراجع بحذف العملية.</p>
+    <div class="chips"><button type="button" class="chip" data-act="zeroMode" data-v="0" aria-pressed="${!all}">الخلاصة فقط</button><button type="button" class="chip" data-act="zeroMode" data-v="1" aria-pressed="${all}">كل العملات</button></div>
+    <p class="hint">${all ? 'كل رصيد بكل عملة أدناه يصير صفراً.' : 'يُصفَّر الفرق في «الخلاصة» فقط (مثل فرق التقريب)، ويُطرح من الرصيد بالدينار. أرصدة العملات الأخرى تبقى كما هي.'} «في يدي» لا يتغيّر، ويمكنك التراجع بحذف العملية.</p>
     ${cashLeft.length ? `<p class="hint neg">تنبيه: في الخزنة ما زال ${cashLeft.map((c) => `${money(r.cash[c].trip)} ${cur(c)}`).join('، ')}. صفّر الخزنة أولاً، وإلا بقي النقد بلا صاحب.</p>` : ''}
     <ul class="list">${rows}</ul>
     <label class="field">ملاحظة<input id="zNote" value="${esc($('#zNote')?.value ?? 'إقفال — سُجّل في كروستور')}" maxlength="80"></label>
@@ -1656,13 +1664,13 @@ function openZero(step = 1) {
       <button class="btn" data-act="closeSheet">إلغاء</button></div>`);
 }
 async function doZero() {
-  const parts = zeroParts();
+  const parts = zeroParts(S.zeroAll || false);
   if (!Object.keys(parts).length) return closeSheet();
   const op = { id: uid(), type: 'zero', at: Date.now(), parts, note: ($('#zNote')?.value || '').trim() };
   T().ops.push(op);
   closeSheet();
   await save();
-  toast('صارت كل الأرصدة صفراً', { label: 'تراجع', fn: async () => { T().ops = T().ops.filter((o) => o.id !== op.id); await save(); toast('رجعت الأرصدة كما كانت'); } });
+  toast(S.zeroAll ? 'صارت كل الأرصدة صفراً' : 'صارت الخلاصة صفراً', { label: 'تراجع', fn: async () => { T().ops = T().ops.filter((o) => o.id !== op.id); await save(); toast('رجعت الأرصدة كما كانت'); } });
 }
 async function doSettle(payerId, c) {
   const t = T();
@@ -2408,6 +2416,7 @@ sheetEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'repeat') { const o = T().ops.find((x) => x.id === mid); if (o) openSheet('expense', o, { copy: true }); }
   if (b.dataset.act === 'doSettle') doSettle(mid, b.dataset.c);
   if (b.dataset.act === 'zeroStep') openZero(2);
+  if (b.dataset.act === 'zeroMode') openZero(1, b.dataset.v === '1');
   if (b.dataset.act === 'doZero') doZero();
   if (b.dataset.act === 'doUnify') doUnify(false);
   if (b.dataset.act === 'undoUnify') doUnify(true);
@@ -2993,7 +3002,7 @@ main.addEventListener('click', async (e) => {
     case 'trustMenu': openTrustMenu(); return;
     case 'count': openCount(); return;
     case 'askSettle': openSettle(id, b.dataset.c); return;
-    case 'askZero': openZero(1); return;
+    case 'askZero': openZero(1, false); return;
     case 'pocket': openPocket(id, b.dataset.c, b.dataset.m); return;
     case 'unify': openUnify(); return;
     case 'opsCopy': copyText(opsText()).then((ok) => toast(ok ? 'نُسخت العمليات' : 'تعذّر النسخ')); return;
